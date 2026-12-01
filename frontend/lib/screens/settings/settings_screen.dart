@@ -135,6 +135,116 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _editProfile(BuildContext context) async {
+    final provider = context.read<SerfixProvider>();
+    final profile = await provider.getProfile();
+    if (!context.mounted) return;
+    final name = TextEditingController(text: profile['name']?.toString() ?? '');
+    final phone =
+        TextEditingController(text: profile['phone']?.toString() ?? '');
+    final emergency = TextEditingController(
+        text: profile['emergency_phone']?.toString() ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Profil pelanggan'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Nama'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Nomor telepon'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: emergency,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Nomor darurat'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Simpan')),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await provider.saveProfile(
+          name.text.trim(), phone.text.trim(), emergency.text.trim());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil berhasil diperbarui.')),
+        );
+      }
+    }
+    name.dispose();
+    phone.dispose();
+    emergency.dispose();
+  }
+
+  Future<void> _toggleTwoFactor(BuildContext context) async {
+    final provider = context.read<SerfixProvider>();
+    final profile = await provider.getProfile();
+    if (!context.mounted) return;
+    final enabled = profile['two_factor_enabled'] == 1 ||
+        profile['two_factor_enabled'] == true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(enabled ? 'Nonaktifkan 2FA?' : 'Aktifkan 2FA?'),
+        content: Text(enabled
+            ? 'Akun tidak lagi memerlukan kode authenticator saat login.'
+            : 'Kode authenticator akan diwajibkan saat login setelah konfigurasi berhasil.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(enabled ? 'Nonaktifkan' : 'Aktifkan')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final result = await provider.setTwoFactor(!enabled);
+    if (!context.mounted) return;
+    final secret = result['setup_secret']?.toString();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(secret == null || secret.isEmpty
+          ? 'Pengaturan 2FA diperbarui.'
+          : 'Tambahkan secret ini ke aplikasi authenticator: $secret'),
+      duration: const Duration(seconds: 8),
+    ));
+  }
+
+  Future<void> _showReferral(BuildContext context) async {
+    final result = await context.read<SerfixProvider>().getReferral();
+    if (!context.mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Kode referral'),
+        content: SelectableText(result['code']?.toString() ?? '-'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _syncOffline(BuildContext context) async {
     final mutations = await SessionService.getSerfixMutations();
     if (!context.mounted) return;
@@ -265,6 +375,35 @@ class SettingsScreen extends StatelessWidget {
                   title: const Text('Sinkronkan data offline'),
                   subtitle: const Text('Unggah perubahan yang masih antre.'),
                   onTap: () => _syncOffline(context),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x6),
+          Text('Profil dan keamanan',
+              style: Theme.of(context).textTheme.titleMedium),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Profil dan kontak darurat'),
+                  subtitle: const Text('Nama, telepon, dan alamat darurat'),
+                  onTap: () => _editProfile(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.security_outlined),
+                  title: const Text('Two-factor authentication'),
+                  subtitle: const Text('Aktifkan atau nonaktifkan 2FA TOTP'),
+                  onTap: () => _toggleTwoFactor(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.card_giftcard_outlined),
+                  title: const Text('Kode referral'),
+                  subtitle: const Text('Bagikan kode untuk mendapat poin'),
+                  onTap: () => _showReferral(context),
                 ),
               ],
             ),

@@ -142,6 +142,63 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
         $paymentId = (int)$db->lastInsertId();
         $gatewayReference = 'SF-' . $paymentId . '-' . bin2hex(random_bytes(8));
         $checkoutUrl = '';
+        $midtransServerKey = getenv('SERFIX_MIDTRANS_SERVER_KEY') ?: '';
+        $xenditSecretKey = getenv('SERFIX_XENDIT_SECRET_KEY') ?: '';
+        if (strtolower($provider) === 'midtrans' && $midtransServerKey !== '') {
+            $payload = json_encode([
+                'transaction_details' => [
+                    'order_id' => $gatewayReference,
+                    'gross_amount' => (int)round((float)$amount),
+                ],
+                'customer_details' => [
+                    'first_name' => mb_substr((string)$user['name'], 0, 100),
+                    'email' => (string)$user['email'],
+                ],
+            ]);
+            $ch = curl_init('https://app.sandbox.midtrans.com/snap/v1/transactions');
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json',
+                                       'Authorization: Basic ' . base64_encode($midtransServerKey . ':')],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 20,
+            ]);
+            $gatewayBody = curl_exec($ch);
+            $gatewayStatus = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            $gatewayData = json_decode((string)$gatewayBody, true);
+            if ($gatewayStatus >= 200 && $gatewayStatus < 300 && is_array($gatewayData)) {
+                $checkoutUrl = (string)($gatewayData['redirect_url'] ?? '');
+            } else {
+                throw new RuntimeException('Midtrans tidak mengembalikan checkout URL.');
+            }
+        } elseif (strtolower($provider) === 'xendit' && $xenditSecretKey !== '') {
+            $payload = json_encode([
+                'external_id' => $gatewayReference,
+                'amount' => (float)$amount,
+                'payer_email' => (string)$user['email'],
+                'description' => 'Pembayaran servis SerFix',
+            ]);
+            $ch = curl_init('https://api.xendit.co/v2/invoices');
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json',
+                                       'Authorization: Basic ' . base64_encode($xenditSecretKey . ':')],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 20,
+            ]);
+            $gatewayBody = curl_exec($ch);
+            $gatewayStatus = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            $gatewayData = json_decode((string)$gatewayBody, true);
+            if ($gatewayStatus >= 200 && $gatewayStatus < 300 && is_array($gatewayData)) {
+                $checkoutUrl = (string)($gatewayData['invoice_url'] ?? '');
+            } else {
+                throw new RuntimeException('Xendit tidak mengembalikan invoice URL.');
+            }
+        }
         $db->prepare('INSERT INTO payment_gateway_transactions
                       (payment_id, provider, gateway_reference, checkout_url, raw_status)
                       VALUES (:payment_id, :provider, :reference, :checkout, "pending")')
@@ -158,6 +215,7 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
             'provider' => $provider,
             'amount' => (float)$amount,
             'status' => 'pending',
+            'checkout_url' => $checkoutUrl,
         ], 201);
     } catch (Throwable $exception) {
         if ($db->inTransaction()) $db->rollBack();
@@ -172,6 +230,36 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
     if ($paymentId === false || $paymentId === null || $paymentId < 1 ||
         !in_array($decision, ['paid', 'rejected'], true)) {
         sendResponse('error', 'Pembayaran dan keputusan verifikasi tidak valid.', null, 400);
+    }
+
+    if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true)) {
+        $paymentId = filter_var($input['payment_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $reference = mb_substr(trim((string)($input['reference'] ?? '')), 0, 160);
+        if ($paymentId === false || $paymentId < 1 || $amount === false || $amount <= 0) {
+            sendResponse('error', 'Pembayaran atau jumlah refund tidak valid.', null, 400);
+        }
+        $db->beginTransaction();
+        try {
+            $payment = $db->prepare('SELECT id, amount, status FROM payments WHERE id=:id FOR UPDATE');
+            $payment->execute([':id' => $paymentId]);
+            $row = $payment->fetch(PDO::FETCH_ASSOC);
+            if (!$row || $row['status'] !== 'paid' || $amount > (float)$row['amount']) {
+                $db->rollBack();
+                sendResponse('error', 'Pembayaran tidak memenuhi syarat refund.', null, 409);
+            }
+            $db->prepare('INSERT INTO refunds (payment_id,amount,reference,status,processed_by)
+                          VALUES (:payment_id,:amount,:reference,"pending",:processor)')
+               ->execute([':payment_id' => $paymentId, ':amount' => $amount,
+                          ':reference' => $reference, ':processor' => $user['id']]);
+            $db->prepare('UPDATE payments SET status="refunded" WHERE id=:id')
+               ->execute([':id' => $paymentId]);
+            $db->commit();
+            sendResponse('success', 'Refund dicatat untuk diproses.', null, 201);
+        } catch (Throwable $exception) {
+            if ($db->inTransaction()) $db->rollBack();
+            sendResponse('error', 'Refund gagal dicatat.', null, 500);
+        }
     }
     $db->beginTransaction();
     try {

@@ -40,6 +40,173 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $stmt->execute([':customer_id' => $user['id']]);
         sendResponse('success', 'Aset pelanggan berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
     }
+    if ($action === 'profile') {
+        $stmt = $db->prepare('SELECT id, name, email, phone, emergency_phone,
+                                     two_factor_enabled, role, created_at
+                              FROM users WHERE id = :id');
+        $stmt->execute([':id' => $user['id']]);
+        sendResponse('success', 'Profil berhasil diambil.', $stmt->fetch(PDO::FETCH_ASSOC) ?: null);
+    }
+    if ($action === 'addresses') {
+        if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat melihat alamat.', null, 403);
+        $stmt = $db->prepare('SELECT * FROM customer_addresses
+                              WHERE customer_id = :customer_id
+                              ORDER BY is_default DESC, id DESC');
+        $stmt->execute([':customer_id' => $user['id']]);
+        sendResponse('success', 'Alamat berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'vouchers') {
+        $sql = 'SELECT id, code, name, description, discount_type, discount_value,
+                       minimum_amount, usage_limit, used_count, starts_at, expires_at
+                FROM promo_vouchers WHERE is_active = 1';
+        $params = [];
+        if ($user['role'] !== 'admin' && $user['role'] !== 'manager') {
+            $sql .= ' AND (starts_at IS NULL OR starts_at <= NOW())
+                      AND (expires_at IS NULL OR expires_at >= NOW())
+                      AND (usage_limit IS NULL OR used_count < usage_limit)';
+        }
+        $sql .= ' ORDER BY expires_at IS NULL, expires_at ASC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        sendResponse('success', 'Voucher berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'loyalty') {
+        if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang memiliki loyalty.', null, 403);
+        $account = $db->prepare('SELECT points, lifetime_points, updated_at FROM loyalty_accounts WHERE customer_id = :id');
+        $account->execute([':id' => $user['id']]);
+        $row = $account->fetch(PDO::FETCH_ASSOC) ?: ['points' => 0, 'lifetime_points' => 0, 'updated_at' => null];
+        $tx = $db->prepare('SELECT id, points, reason, service_request_id, created_at
+                            FROM loyalty_transactions WHERE customer_id = :id
+                            ORDER BY created_at DESC LIMIT 100');
+        $tx->execute([':id' => $user['id']]);
+        $row['transactions'] = $tx->fetchAll(PDO::FETCH_ASSOC);
+        sendResponse('success', 'Saldo loyalty berhasil diambil.', $row);
+    }
+    if ($action === 'referral') {
+        if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang memiliki referral.', null, 403);
+        $codeStmt = $db->prepare('SELECT * FROM referral_codes WHERE customer_id=:id');
+        $codeStmt->execute([':id' => $user['id']]);
+        $codeRow = $codeStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$codeRow) {
+            $code = 'SF-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+            $db->prepare('INSERT INTO referral_codes (customer_id,code) VALUES (:id,:code)')
+               ->execute([':id' => $user['id'], ':code' => $code]);
+            $codeStmt->execute([':id' => $user['id']]);
+            $codeRow = $codeStmt->fetch(PDO::FETCH_ASSOC);
+        }
+        $usage = $db->prepare('SELECT ru.status, ru.created_at, u.name AS new_customer_name
+                               FROM referral_usages ru
+                               JOIN referral_codes rc ON rc.id=ru.referral_code_id
+                               JOIN users u ON u.id=ru.new_customer_id
+                               WHERE rc.customer_id=:id ORDER BY ru.created_at DESC');
+        $usage->execute([':id' => $user['id']]);
+        $codeRow['usages'] = $usage->fetchAll(PDO::FETCH_ASSOC);
+        sendResponse('success', 'Kode referral berhasil diambil.', $codeRow);
+    }
+    if ($action === 'subscriptions') {
+        if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat melihat langganan.', null, 403);
+        $stmt = $db->prepare('SELECT ms.*, ca.name AS asset_name
+                              FROM maintenance_subscriptions ms
+                              LEFT JOIN customer_assets ca ON ca.id = ms.asset_id
+                              WHERE ms.customer_id = :id ORDER BY ms.next_service_at ASC');
+        $stmt->execute([':id' => $user['id']]);
+        sendResponse('success', 'Langganan perawatan berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'cancellations') {
+        $sql = 'SELECT cr.*, sr.device_name, sr.requested_at, u.name AS customer_name
+                FROM cancellation_requests cr
+                JOIN service_requests sr ON sr.id = cr.service_request_id
+                JOIN users u ON u.id = cr.customer_id';
+        $params = [];
+        if ($user['role'] === 'customer') {
+            $sql .= ' WHERE cr.customer_id = :id';
+            $params[':id'] = $user['id'];
+        } elseif (!in_array($user['role'], ['admin', 'manager'], true)) {
+            sendResponse('error', 'Pembatalan tidak dapat dilihat oleh peran ini.', null, 403);
+        }
+        $sql .= ' ORDER BY cr.created_at DESC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        sendResponse('success', 'Permintaan pembatalan berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'routes') {
+        if (!in_array($user['role'], ['technician', 'admin', 'manager'], true)) sendResponse('error', 'Rute tidak dapat diakses.', null, 403);
+        $date = trim((string)($_GET['date'] ?? date('Y-m-d')));
+        $techId = $user['role'] === 'technician' ? (int)$user['id'] : (int)($_GET['technician_id'] ?? 0);
+        $stmt = $db->prepare('SELECT * FROM technician_routes WHERE technician_id = :tech AND route_date = :date');
+        $stmt->execute([':tech' => $techId ?: (int)$user['id'], ':date' => $date]);
+        sendResponse('success', 'Rute teknisi berhasil diambil.', $stmt->fetch(PDO::FETCH_ASSOC) ?: null);
+    }
+    if ($action === 'attendance') {
+        if (!in_array($user['role'], ['technician', 'admin', 'manager'], true)) sendResponse('error', 'Absensi tidak dapat diakses.', null, 403);
+        $sql = 'SELECT ta.*, u.name FROM technician_attendance ta JOIN users u ON u.id = ta.technician_id';
+        $params = [];
+        if ($user['role'] === 'technician') {
+            $sql .= ' WHERE ta.technician_id = :id';
+            $params[':id'] = $user['id'];
+        }
+        $sql .= ' ORDER BY ta.created_at DESC LIMIT 100';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        sendResponse('success', 'Riwayat absensi berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'shifts') {
+        $stmt = $db->prepare('SELECT tsa.*, ts.name, ts.starts_at, ts.ends_at,
+                                     u.name AS technician_name
+                              FROM technician_shift_assignments tsa
+                              JOIN technician_shifts ts ON ts.id = tsa.shift_id
+                              JOIN users u ON u.id = tsa.technician_id
+                              ORDER BY tsa.work_date DESC');
+        $stmt->execute();
+        sendResponse('success', 'Shift teknisi berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'audit') {
+        if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Audit log hanya untuk admin atau manajer.', null, 403);
+        $stmt = $db->query('SELECT al.*, u.name AS actor_name FROM audit_logs al
+                            LEFT JOIN users u ON u.id = al.actor_id
+                            ORDER BY al.created_at DESC LIMIT 200');
+        sendResponse('success', 'Audit log berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'backups') {
+        if ($user['role'] !== 'admin') sendResponse('error', 'Backup hanya dapat dikelola admin.', null, 403);
+        $stmt = $db->query('SELECT * FROM backup_jobs ORDER BY created_at DESC LIMIT 50');
+        sendResponse('success', 'Riwayat backup berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'reports') {
+        if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Laporan hanya untuk admin atau manajer.', null, 403);
+        $format = strtolower(trim((string)($_GET['format'] ?? 'json')));
+        $from = trim((string)($_GET['from'] ?? date('Y-m-01')));
+        $to = trim((string)($_GET['to'] ?? date('Y-m-t')));
+        $stmt = $db->prepare('SELECT sr.id, sr.requested_at, sr.status, sr.estimate_amount,
+                                     sr.final_amount, sc.name AS service_name,
+                                     customer.name AS customer_name, technician.name AS technician_name
+                              FROM service_requests sr
+                              JOIN service_categories sc ON sc.id=sr.category_id
+                              JOIN users customer ON customer.id=sr.customer_id
+                              LEFT JOIN users technician ON technician.id=sr.technician_id
+                              WHERE sr.requested_at BETWEEN :from AND :to
+                              ORDER BY sr.requested_at DESC');
+        $stmt->execute([':from' => $from . ' 00:00:00', ':to' => $to . ' 23:59:59']);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($format === 'csv') {
+            $csv = "ID,Tanggal,Status,Layanan,Pelanggan,Teknisi,Estimasi,Final\n";
+            foreach ($rows as $row) {
+                $csv .= implode(',', array_map(function($value) {
+                    return '"' . str_replace('"', '""', (string)$value) . '"';
+                }, [
+                    $row['id'], $row['requested_at'], $row['status'], $row['service_name'],
+                    $row['customer_name'], $row['technician_name'] ?? '',
+                    $row['estimate_amount'], $row['final_amount'] ?? ''
+                ])) . "\n";
+            }
+            sendResponse('success', 'Laporan CSV berhasil dibuat.', [
+                'format' => 'csv',
+                'content_base64' => base64_encode($csv),
+                'filename' => 'serfix-report-' . $from . '-to-' . $to . '.csv',
+            ]);
+        }
+        sendResponse('success', 'Laporan berhasil diambil.', $rows);
+    }
     $requestId = filter_input(INPUT_GET, 'request_id', FILTER_VALIDATE_INT);
     if ($requestId === false || $requestId === null || !canAccessRequest($db, $user, (int)$requestId)) {
         sendResponse('error', 'Pengajuan tidak ditemukan atau Anda tidak memiliki akses.', null, 404);
@@ -138,6 +305,311 @@ if ($action === 'read_notifications') {
        ->execute([':user_id' => $user['id']]);
     sendResponse('success', 'Semua notifikasi telah dibaca.', null);
 }
+if ($action === 'profile') {
+    $name = mb_substr(trim((string)($input['name'] ?? '')), 0, 100);
+    $phone = mb_substr(trim((string)($input['phone'] ?? '')), 0, 30);
+    $emergency = mb_substr(trim((string)($input['emergency_phone'] ?? '')), 0, 30);
+    if ($name === '') sendResponse('error', 'Nama profil wajib diisi.', null, 400);
+    $db->prepare('UPDATE users SET name = :name, phone = :phone,
+                  emergency_phone = :emergency_phone WHERE id = :id')
+       ->execute([':name' => $name, ':phone' => $phone ?: null,
+                  ':emergency_phone' => $emergency ?: null, ':id' => $user['id']]);
+    sendResponse('success', 'Profil berhasil diperbarui.', null);
+}
+if ($action === 'two_factor') {
+    $enabled = (bool)($input['enabled'] ?? false);
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $random = random_bytes(20);
+    $binary = unpack('H*', $random)[1];
+    $bits = '';
+    foreach (str_split($binary) as $hex) $bits .= str_pad(base_convert($hex, 16, 2), 4, '0', STR_PAD_LEFT);
+    $secret = '';
+    foreach (str_split($bits, 5) as $chunk) {
+        if (strlen($chunk) < 5) $chunk = str_pad($chunk, 5, '0');
+        $secret .= $alphabet[bindec($chunk)];
+    }
+    $db->prepare('UPDATE users SET two_factor_enabled = :enabled,
+                  two_factor_secret = :secret WHERE id = :id')
+       ->execute([':enabled' => $enabled ? 1 : 0, ':secret' => $secret, ':id' => $user['id']]);
+    sendResponse('success', $enabled ? 'Two-factor authentication diaktifkan.' : 'Two-factor authentication dinonaktifkan.',
+                  $enabled ? ['setup_secret' => $secret] : null);
+}
+if ($action === 'address') {
+    if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat mengelola alamat.', null, 403);
+    $label = mb_substr(trim((string)($input['label'] ?? 'Rumah')), 0, 60);
+    $recipient = mb_substr(trim((string)($input['recipient_name'] ?? $user['name'])), 0, 100);
+    $phone = mb_substr(trim((string)($input['phone'] ?? '')), 0, 30);
+    $address = mb_substr(trim((string)($input['address'] ?? '')), 0, 500);
+    $area = mb_substr(trim((string)($input['area'] ?? '')), 0, 120);
+    $addressId = filter_var($input['address_id'] ?? null, FILTER_VALIDATE_INT);
+    if ($address === '' || $recipient === '') sendResponse('error', 'Nama penerima dan alamat wajib diisi.', null, 400);
+    $isDefault = !empty($input['is_default']);
+    if ($isDefault) {
+        $db->prepare('UPDATE customer_addresses SET is_default = 0 WHERE customer_id = :id')
+           ->execute([':id' => $user['id']]);
+    }
+    $lat = filter_var($input['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    $lng = filter_var($input['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    if ($addressId !== false && $addressId !== null) {
+        $db->prepare('UPDATE customer_addresses SET label=:label, recipient_name=:recipient,
+                      phone=:phone, address=:address, area=:area, latitude=:lat, longitude=:lng,
+                      is_default=:is_default
+                      WHERE id=:id AND customer_id=:customer_id')
+           ->execute([':label' => $label, ':recipient' => $recipient, ':phone' => $phone,
+                      ':address' => $address, ':area' => $area,
+                      ':lat' => $lat === false ? null : $lat, ':lng' => $lng === false ? null : $lng,
+                      ':is_default' => $isDefault ? 1 : 0, ':id' => $addressId, ':customer_id' => $user['id']]);
+    } else {
+        $db->prepare('INSERT INTO customer_addresses
+                      (customer_id,label,recipient_name,phone,address,area,latitude,longitude,is_default)
+                      VALUES (:customer_id,:label,:recipient,:phone,:address,:area,:lat,:lng,:is_default)')
+           ->execute([':customer_id' => $user['id'], ':label' => $label, ':recipient' => $recipient,
+                      ':phone' => $phone, ':address' => $address, ':area' => $area,
+                      ':lat' => $lat === false ? null : $lat, ':lng' => $lng === false ? null : $lng,
+                      ':is_default' => $isDefault ? 1 : 0]);
+    }
+    sendResponse('success', 'Alamat berhasil disimpan.', null, 201);
+}
+if ($action === 'voucher') {
+    if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Voucher hanya dapat dikelola staf.', null, 403);
+    $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($input['code'] ?? '')));
+    $name = mb_substr(trim((string)($input['name'] ?? '')), 0, 160);
+    $discountType = (string)($input['discount_type'] ?? 'fixed');
+    $discountValue = filter_var($input['discount_value'] ?? null, FILTER_VALIDATE_FLOAT);
+    if ($code === '' || $name === '' || $discountValue === false || $discountValue <= 0 ||
+        !in_array($discountType, ['fixed', 'percent'], true)) {
+        sendResponse('error', 'Data voucher tidak valid.', null, 400);
+    }
+    $db->prepare('INSERT INTO promo_vouchers
+                  (code,name,description,discount_type,discount_value,minimum_amount,usage_limit,starts_at,expires_at)
+                  VALUES (:code,:name,:description,:type,:value,:minimum,:limit,:starts,:expires)
+                  ON DUPLICATE KEY UPDATE name=:name, description=:description,
+                  discount_type=:type, discount_value=:value, minimum_amount=:minimum,
+                  usage_limit=:limit, starts_at=:starts, expires_at=:expires, is_active=1')
+       ->execute([
+           ':code' => mb_substr($code, 0, 40), ':name' => $name,
+           ':description' => mb_substr(trim((string)($input['description'] ?? '')), 0, 500),
+           ':type' => $discountType, ':value' => $discountValue,
+           ':minimum' => max(0, (float)($input['minimum_amount'] ?? 0)),
+           ':limit' => isset($input['usage_limit']) && $input['usage_limit'] !== '' ? (int)$input['usage_limit'] : null,
+           ':starts' => $input['starts_at'] ?: null,
+           ':expires' => $input['expires_at'] ?: null,
+       ]);
+    sendResponse('success', 'Voucher berhasil disimpan.', null, 201);
+}
+if ($action === 'loyalty_adjust') {
+    if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Poin hanya dapat disesuaikan staf.', null, 403);
+    $customerId = filter_var($input['customer_id'] ?? null, FILTER_VALIDATE_INT);
+    $points = filter_var($input['points'] ?? null, FILTER_VALIDATE_INT);
+    $reason = mb_substr(trim((string)($input['reason'] ?? 'Penyesuaian poin')), 0, 160);
+    if ($customerId === false || $customerId < 1 || $points === false || $points == 0) sendResponse('error', 'Pelanggan atau poin tidak valid.', null, 400);
+    $db->prepare('INSERT INTO loyalty_accounts (customer_id, points, lifetime_points)
+                  VALUES (:id, GREATEST(:points,0), GREATEST(:lifetime,0))
+                  ON DUPLICATE KEY UPDATE points = GREATEST(points + :delta,0),
+                  lifetime_points = lifetime_points + GREATEST(:lifetime_delta,0)')
+       ->execute([':id' => $customerId, ':points' => max(0, $points),
+                  ':lifetime' => max(0, $points), ':delta' => $points,
+                  ':lifetime_delta' => max(0, $points)]);
+    $db->prepare('INSERT INTO loyalty_transactions (customer_id,points,reason)
+                  VALUES (:id,:points,:reason)')
+       ->execute([':id' => $customerId, ':points' => $points, ':reason' => $reason]);
+    sendResponse('success', 'Poin loyalty diperbarui.', null);
+}
+if ($action === 'referral_use') {
+    if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat memakai referral.', null, 403);
+    $code = strtoupper(trim((string)($input['code'] ?? '')));
+    $ref = $db->prepare('SELECT id,customer_id,reward_points FROM referral_codes WHERE code=:code');
+    $ref->execute([':code' => $code]);
+    $row = $ref->fetch(PDO::FETCH_ASSOC);
+    if (!$row || (int)$row['customer_id'] === (int)$user['id']) sendResponse('error', 'Kode referral tidak valid.', null, 400);
+    $db->beginTransaction();
+    try {
+        $db->prepare('INSERT IGNORE INTO referral_usages (referral_code_id,new_customer_id,status)
+                      VALUES (:referral,:customer,"pending")')
+           ->execute([':referral' => $row['id'], ':customer' => $user['id']]);
+        $db->commit();
+        sendResponse('success', 'Kode referral berhasil dicatat.', null);
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) $db->rollback();
+        sendResponse('error', 'Kode referral gagal dicatat.', null, 500);
+    }
+}
+if ($action === 'subscription') {
+    if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat mengelola langganan.', null, 403);
+    $name = mb_substr(trim((string)($input['name'] ?? 'Paket perawatan berkala')), 0, 160);
+    $planType = mb_substr(trim((string)($input['plan_type'] ?? 'monthly')), 0, 60);
+    $price = max(0, (float)($input['price'] ?? 0));
+    $assetId = filter_var($input['asset_id'] ?? null, FILTER_VALIDATE_INT);
+    $nextService = $input['next_service_at'] ?? null;
+    $subscriptionId = filter_var($input['subscription_id'] ?? null, FILTER_VALIDATE_INT);
+    if ($subscriptionId !== false && $subscriptionId !== null) {
+        $status = (string)($input['status'] ?? 'active');
+        if (!in_array($status, ['active','paused','cancelled'], true)) sendResponse('error', 'Status langganan tidak valid.', null, 400);
+        $db->prepare('UPDATE maintenance_subscriptions SET status=:status
+                      WHERE id=:id AND customer_id=:customer_id')
+           ->execute([':status' => $status, ':id' => $subscriptionId, ':customer_id' => $user['id']]);
+    } else {
+        $db->prepare('INSERT INTO maintenance_subscriptions
+                      (customer_id,asset_id,name,plan_type,price,next_service_at)
+                      VALUES (:customer_id,:asset_id,:name,:plan_type,:price,:next_service)')
+           ->execute([':customer_id' => $user['id'],
+                      ':asset_id' => $assetId === false ? null : $assetId,
+                      ':name' => $name, ':plan_type' => $planType, ':price' => $price,
+                      ':next_service' => $nextService ?: null]);
+    }
+    sendResponse('success', 'Langganan perawatan berhasil disimpan.', null);
+}
+if ($action === 'cancellation') {
+    if ($user['role'] !== 'customer') sendResponse('error', 'Hanya pelanggan yang dapat mengajukan pembatalan.', null, 403);
+    $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
+    $reason = mb_substr(trim((string)($input['reason'] ?? '')), 0, 500);
+    if ($requestId === false || $requestId < 1 || $reason === '') sendResponse('error', 'Pengajuan dan alasan pembatalan wajib diisi.', null, 400);
+    $stmt = $db->prepare('SELECT customer_id,status FROM service_requests WHERE id=:id');
+    $stmt->execute([':id' => $requestId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row || (int)$row['customer_id'] !== (int)$user['id']) sendResponse('error', 'Pengajuan tidak ditemukan.', null, 404);
+    if (in_array($row['status'], ['completed','cancelled'], true)) sendResponse('error', 'Pengajuan ini tidak dapat dibatalkan.', null, 409);
+    $db->prepare('INSERT INTO cancellation_requests (service_request_id,customer_id,reason)
+                  VALUES (:request_id,:customer_id,:reason)')
+       ->execute([':request_id' => $requestId, ':customer_id' => $user['id'], ':reason' => $reason]);
+    sendResponse('success', 'Permintaan pembatalan dikirim.', null, 201);
+}
+if ($action === 'decide_cancellation') {
+    if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Keputusan pembatalan hanya untuk staf.', null, 403);
+    $cancellationId = filter_var($input['cancellation_id'] ?? null, FILTER_VALIDATE_INT);
+    $decision = (string)($input['decision'] ?? '');
+    $refundAmount = max(0, (float)($input['refund_amount'] ?? 0));
+    $notes = mb_substr(trim((string)($input['notes'] ?? '')), 0, 500);
+    if ($cancellationId === false || !in_array($decision, ['approved','rejected'], true)) sendResponse('error', 'Keputusan pembatalan tidak valid.', null, 400);
+    $db->beginTransaction();
+    $c = $db->prepare('SELECT * FROM cancellation_requests WHERE id=:id FOR UPDATE');
+    $c->execute([':id' => $cancellationId]);
+    $row = $c->fetch(PDO::FETCH_ASSOC);
+    if (!$row || $row['status'] !== 'pending') {
+        $db->rollBack();
+        sendResponse('error', 'Permintaan pembatalan tidak ditemukan atau sudah diproses.', null, 409);
+    }
+    $db->prepare('UPDATE cancellation_requests SET status=:status, refund_amount=:refund,
+                  decision_notes=:notes, decided_by=:decider, decided_at=NOW()
+                  WHERE id=:id')
+       ->execute([':status' => $decision, ':refund' => $decision === 'approved' ? $refundAmount : 0,
+                  ':notes' => $notes, ':decider' => $user['id'], ':id' => $cancellationId]);
+    if ($decision === 'approved') {
+        $db->prepare('UPDATE service_requests SET status="cancelled" WHERE id=:id')
+           ->execute([':id' => $row['service_request_id']]);
+        if ($refundAmount > 0) {
+            $payment = $db->prepare('SELECT id FROM payments WHERE service_request_id=:id ORDER BY id DESC LIMIT 1');
+            $payment->execute([':id' => $row['service_request_id']]);
+            $paymentId = $payment->fetchColumn();
+            $db->prepare('INSERT INTO refunds (payment_id,cancellation_id,amount,status,processed_by)
+                          VALUES (:payment_id,:cancellation_id,:amount,"pending",:processor)')
+               ->execute([':payment_id' => $paymentId ?: null, ':cancellation_id' => $cancellationId,
+                          ':amount' => $refundAmount, ':processor' => $user['id']]);
+        }
+    }
+    $db->commit();
+    sendResponse('success', 'Keputusan pembatalan disimpan.', null);
+}
+if ($action === 'route') {
+    if (!in_array($user['role'], ['admin', 'manager'], true)) sendResponse('error', 'Rute hanya dapat dikelola admin atau manajer.', null, 403);
+    $technicianId = filter_var($input['technician_id'] ?? null, FILTER_VALIDATE_INT);
+    $date = trim((string)($input['route_date'] ?? date('Y-m-d')));
+    $sequence = $input['sequence'] ?? [];
+    if ($technicianId === false || $technicianId < 1 || !is_array($sequence)) sendResponse('error', 'Data rute tidak valid.', null, 400);
+    $db->prepare('INSERT INTO technician_routes (technician_id,route_date,sequence_json,optimized_distance_km)
+                  VALUES (:technician_id,:route_date,:sequence,:distance)
+                  ON DUPLICATE KEY UPDATE sequence_json=:sequence, optimized_distance_km=:distance')
+       ->execute([':technician_id' => $technicianId, ':route_date' => $date,
+                  ':sequence' => json_encode(array_values($sequence), JSON_UNESCAPED_UNICODE),
+                  ':distance' => isset($input['distance_km']) ? (float)$input['distance_km'] : null]);
+    sendResponse('success', 'Rute teknisi disimpan.', null);
+}
+if ($action === 'attendance_checkin') {
+    if ($user['role'] !== 'technician') sendResponse('error', 'Hanya teknisi yang dapat melakukan absensi.', null, 403);
+    $lat = filter_var($input['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    $lng = filter_var($input['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    $db->prepare('INSERT INTO technician_attendance
+                  (technician_id,checkin_at,checkin_latitude,checkin_longitude,status)
+                  VALUES (:id,NOW(),:lat,:lng,"present")')
+       ->execute([':id' => $user['id'], ':lat' => $lat === false ? null : $lat,
+                  ':lng' => $lng === false ? null : $lng]);
+    sendResponse('success', 'Check-in berhasil.', null, 201);
+}
+if ($action === 'attendance_checkout') {
+    if ($user['role'] !== 'technician') sendResponse('error', 'Hanya teknisi yang dapat melakukan absensi.', null, 403);
+    $lat = filter_var($input['latitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    $lng = filter_var($input['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
+    $db->prepare('UPDATE technician_attendance SET checkout_at=NOW(),
+                  checkout_latitude=:lat, checkout_longitude=:lng
+                  WHERE technician_id=:id AND checkout_at IS NULL
+                  ORDER BY id DESC LIMIT 1')
+       ->execute([':lat' => $lat === false ? null : $lat,
+                  ':lng' => $lng === false ? null : $lng, ':id' => $user['id']]);
+    sendResponse('success', 'Check-out berhasil.', null);
+}
+if ($action === 'shift') {
+    if ($user['role'] !== 'admin') sendResponse('error', 'Shift hanya dapat dikelola admin.', null, 403);
+    $name = mb_substr(trim((string)($input['name'] ?? '')), 0, 80);
+    $starts = (string)($input['starts_at'] ?? '');
+    $ends = (string)($input['ends_at'] ?? '');
+    $days = $input['days'] ?? [];
+    $technicianId = filter_var($input['technician_id'] ?? null, FILTER_VALIDATE_INT);
+    $workDate = trim((string)($input['work_date'] ?? ''));
+    if ($name === '' || $technicianId === false || $workDate === '') sendResponse('error', 'Data shift tidak lengkap.', null, 400);
+    $db->prepare('INSERT INTO technician_shifts (name,starts_at,ends_at,days_json)
+                  VALUES (:name,:starts,:ends,:days)')
+       ->execute([':name' => $name, ':starts' => $starts ?: '08:00:00',
+                  ':ends' => $ends ?: '17:00:00',
+                  ':days' => json_encode(is_array($days) ? array_values($days) : [], JSON_UNESCAPED_UNICODE)]);
+    $shiftId = (int)$db->lastInsertId();
+    $db->prepare('INSERT INTO technician_shift_assignments (shift_id,technician_id,work_date)
+                  VALUES (:shift_id,:technician_id,:work_date)
+                  ON DUPLICATE KEY UPDATE shift_id=:shift_id,status="scheduled"')
+       ->execute([':shift_id' => $shiftId, ':technician_id' => $technicianId, ':work_date' => $workDate]);
+    sendResponse('success', 'Shift teknisi disimpan.', null, 201);
+}
+if ($action === 'permission') {
+    if ($user['role'] !== 'admin') sendResponse('error', 'Permission hanya dapat dikelola admin.', null, 403);
+    $role = (string)($input['role'] ?? '');
+    $key = mb_substr(trim((string)($input['permission_key'] ?? '')), 0, 100);
+    $allowed = !empty($input['is_allowed']);
+    if (!in_array($role, ['customer','technician','admin','manager'], true) || $key === '') sendResponse('error', 'Role atau permission tidak valid.', null, 400);
+    $db->prepare('INSERT INTO role_permissions (role,permission_key,is_allowed)
+                  VALUES (:role,:permission_key,:allowed)
+                  ON DUPLICATE KEY UPDATE is_allowed=:allowed')
+       ->execute([':role' => $role, ':permission_key' => $key, ':allowed' => $allowed ? 1 : 0]);
+    sendResponse('success', 'Permission diperbarui.', null);
+}
+if ($action === 'backup') {
+    if ($user['role'] !== 'admin') sendResponse('error', 'Backup hanya dapat dijalankan admin.', null, 403);
+    $backupDir = dirname(__DIR__) . '/../backups';
+    if (!is_dir($backupDir)) mkdir($backupDir, 0750, true);
+    $fileName = 'serfix-' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.sql';
+    $filePath = $backupDir . DIRECTORY_SEPARATOR . $fileName;
+    $dbConfig = (require __DIR__ . '/../config/database.php');
+    $insert = $db->prepare('INSERT INTO backup_jobs (triggered_by,status,started_at)
+                            VALUES (:actor,"pending",NOW())');
+    $insert->execute([':actor' => $user['id']]);
+    $jobId = (int)$db->lastInsertId();
+    $statement = 'SET NAMES utf8mb4;\nSHOW TABLES;';
+    $tables = $db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+    $dump = "-- SerFix database backup generated " . date('c') . "\n";
+    $dump .= "SET FOREIGN_KEY_CHECKS=0;\n";
+    foreach ($tables as $table) {
+        $escaped = str_replace('`', '``', (string)$table);
+        $create = $db->query('SHOW CREATE TABLE `' . $escaped . '`')->fetch(PDO::FETCH_ASSOC);
+        $dump .= "\n" . ($create['Create Table'] ?? '') . ";\n";
+    }
+    $dump .= "SET FOREIGN_KEY_CHECKS=1;\n";
+    if (!file_put_contents($filePath, $dump)) {
+        $db->prepare('UPDATE backup_jobs SET status="failed",error_message="Gagal menyimpan file backup",completed_at=NOW() WHERE id=:id')
+           ->execute([':id' => $jobId]);
+        sendResponse('error', 'Backup database gagal dibuat.', null, 500);
+    }
+    $db->prepare('UPDATE backup_jobs SET status="completed",file_path=:path,completed_at=NOW() WHERE id=:id')
+       ->execute([':path' => 'backups/' . $fileName, ':id' => $jobId]);
+    sendResponse('success', 'Backup database berhasil dibuat.', ['job_id' => $jobId, 'file' => 'backups/' . $fileName], 201);
+}
 if ($action === 'notification') {
     $title = trim((string)($input['title'] ?? ''));
     $message = trim((string)($input['message'] ?? ''));
@@ -146,6 +618,30 @@ if ($action === 'notification') {
                   VALUES (:user_id, :request_id, :title, :message)')
        ->execute([':user_id' => $user['id'], ':request_id' => $requestId ?: null,
                   ':title' => mb_substr($title, 0, 160), ':message' => mb_substr($message, 0, 500)]);
+    $fcmKey = getenv('SERFIX_FCM_SERVER_KEY') ?: '';
+    if ($fcmKey !== '') {
+        $tokens = $db->prepare('SELECT token FROM push_devices WHERE user_id=:id');
+        $tokens->execute([':id' => $user['id']]);
+        foreach ($tokens->fetchAll(PDO::FETCH_COLUMN) as $token) {
+            $ch = curl_init('https://fcm.googleapis.com/fcm/send');
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => [
+                    'Authorization: key=' . $fcmKey,
+                    'Content-Type: application/json',
+                ],
+                CURLOPT_POSTFIELDS => json_encode([
+                    'to' => $token,
+                    'notification' => ['title' => $title, 'body' => $message],
+                    'data' => ['service_request_id' => (string)($requestId ?: '')],
+                ]),
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            curl_exec($ch);
+            curl_close($ch);
+        }
+    }
     sendResponse('success', 'Notifikasi berhasil dibuat.', null, 201);
 }
 if ($action === 'register_push') {

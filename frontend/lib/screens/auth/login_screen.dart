@@ -19,12 +19,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _otpController = TextEditingController();
   bool _obscurePassword = true;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _otpController.dispose();
     super.dispose();
   }
 
@@ -35,6 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await auth.login(
       _emailController.text.trim(),
       _passwordController.text,
+      otp: _otpController.text.trim(),
     );
 
     if (!success && mounted) {
@@ -73,7 +76,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextField(
                     controller: otpController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Kode OTP 6 digit'),
+                    decoration:
+                        const InputDecoration(labelText: 'Kode OTP 6 digit'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -96,7 +100,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 try {
                   final provider = dialogContext.read<SerfixProvider>();
                   if (!otpRequested) {
-                    await provider.requestPasswordOtp(emailController.text.trim());
+                    await provider
+                        .requestPasswordOtp(emailController.text.trim());
                     setDialogState(() => otpRequested = true);
                   } else {
                     await provider.resetPassword(
@@ -383,6 +388,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                 }
                                 return null;
                               },
+                            ),
+                            const SizedBox(height: AppSpacing.x3),
+                            TextFormField(
+                              controller: _otpController,
+                              keyboardType: TextInputType.number,
+                              textInputAction: TextInputAction.done,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Kode authenticator (jika 2FA aktif)',
+                                prefixIcon: Icon(Icons.pin_outlined),
+                              ),
                             ),
                             Align(
                               alignment: Alignment.centerRight,

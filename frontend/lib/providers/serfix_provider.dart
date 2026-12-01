@@ -417,8 +417,7 @@ class SerfixProvider extends ChangeNotifier {
     required String otp,
     required String password,
   }) =>
-      ApiService.resetPassword(
-          email: email, otp: otp, password: password);
+      ApiService.resetPassword(email: email, otp: otp, password: password);
 
   Future<List<Map<String, dynamic>>> getServiceAreas() =>
       ApiService.getServiceAreas();
@@ -472,4 +471,39 @@ class SerfixProvider extends ChangeNotifier {
   }) =>
       ApiService.getServiceRequests(
           status: status, categoryId: categoryId, area: area, search: search);
+
+  Future<Map<String, dynamic>> getProfile() => ApiService.getProfile();
+  Future<void> saveProfile(String name, String phone, String emergencyPhone) =>
+      ApiService.saveProfile(name, phone, emergencyPhone);
+  Future<Map<String, dynamic>> setTwoFactor(bool enabled) =>
+      ApiService.setTwoFactor(enabled);
+  Future<List<Map<String, dynamic>>> getAddresses() =>
+      ApiService.getAddresses();
+  Future<void> saveAddress(Map<String, dynamic> address) =>
+      ApiService.saveAddress(address);
+  Future<List<Map<String, dynamic>>> getVouchers() => ApiService.getVouchers();
+  Future<Map<String, dynamic>> getLoyalty() => ApiService.getLoyalty();
+  Future<Map<String, dynamic>> getReferral() => ApiService.getReferral();
+  Future<void> useReferral(String code) => ApiService.useReferral(code);
+  Future<List<Map<String, dynamic>>> getSubscriptions() =>
+      ApiService.getSubscriptions();
+  Future<void> saveSubscription(Map<String, dynamic> subscription) =>
+      ApiService.saveSubscription(subscription);
+  Future<List<Map<String, dynamic>>> getCancellations() =>
+      ApiService.getCancellations();
+  Future<void> requestCancellation(int requestId, String reason) =>
+      ApiService.requestCancellation(requestId, reason);
+  Future<void> decideCancellation(int cancellationId, String decision,
+          double refundAmount, String notes) =>
+      ApiService.decideCancellation(
+          cancellationId, decision, refundAmount, notes);
+  Future<List<Map<String, dynamic>>> getAttendance() =>
+      ApiService.getAttendance();
+  Future<void> attendanceCheckin({double? latitude, double? longitude}) =>
+      ApiService.attendanceCheckin(latitude: latitude, longitude: longitude);
+  Future<void> attendanceCheckout({double? latitude, double? longitude}) =>
+      ApiService.attendanceCheckout(latitude: latitude, longitude: longitude);
+  Future<List<Map<String, dynamic>>> getShifts() => ApiService.getShifts();
+  Future<List<Map<String, dynamic>>> getAuditLogs() =>
+      ApiService.getAuditLogs();
 }

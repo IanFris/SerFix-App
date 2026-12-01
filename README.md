@@ -29,6 +29,7 @@ frontend/             Aplikasi mobile Flutter
 5. Impor migrasi `database/migrations/001_user_sessions.sql` dan `database/migrations/002_serfix_additional_features.sql` secara berurutan agar tabel sesi serta fitur chat, lokasi, lampiran, notifikasi, dan ulasan tersedia.
 6. Untuk fitur lanjutan, impor `database/migrations/003_serfix_ten_features.sql`. Migrasi ini menambahkan perangkat push, aset pelanggan, usulan penjadwalan ulang, transaksi payment gateway, antrean sinkronisasi offline, serta indeks pendukung laporan dan pencarian.
 7. Impor `database/migrations/004_serfix_security_inventory_areas.sql` untuk OTP/reset password, area layanan, dan transaksi riwayat stok.
+7. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
 8. Buat login untuk panel web admin dari terminal di folder proyek:
 
    ```powershell
@@ -65,3 +66,14 @@ Pastikan perangkat dan komputer berada di jaringan yang dapat saling menjangkau,
 - Pemakaian sparepart memperbarui stok. Servis selesai mengunci nilai akhir dan menerbitkan garansi bila kategori layanan memiliki masa garansi.
 - Pembayaran saat ini **belum** terhubung ke payment gateway. Pelanggan mencatat metode dan referensi pembayaran; admin/manajer wajib memeriksa dana secara terpisah sebelum memverifikasinya di sistem.
 - Pengujian end-to-end memerlukan server PHP dan MySQL yang berjalan serta skema SerFix sudah diimpor. Kredensial database dan server lokal adalah konfigurasi pengembangan, bukan konfigurasi produksi.
+
+## Konfigurasi integrasi produksi
+
+Atur environment variable PHP/Apache berikut sebelum memakai integrasi eksternal:
+
+- `SERFIX_PAYMENT_WEBHOOK_SECRET`: secret verifikasi callback payment gateway.
+- `SERFIX_MIDTRANS_SERVER_KEY`: server key Midtrans untuk membuat transaksi Snap.
+- `SERFIX_XENDIT_SECRET_KEY`: secret key Xendit untuk membuat invoice.
+- `SERFIX_FCM_SERVER_KEY`: server key legacy FCM untuk push notification.
+
+Aktifkan HTTPS pada server produksi, batasi akses folder `backups/`, dan ganti seluruh secret bawaan sebelum deployment.

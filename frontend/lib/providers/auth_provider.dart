@@ -46,13 +46,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> login(String email, String password) async {
+  Future<bool> login(String email, String password, {String otp = ''}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final user = await ApiService.login(email, password);
+      final user = await ApiService.login(email, password, otp: otp);
       _currentUser = user;
       await SessionService.saveUser(user);
       _isLoading = false;
