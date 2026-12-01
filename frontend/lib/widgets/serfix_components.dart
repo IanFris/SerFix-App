@@ -116,7 +116,7 @@ class _SerfixPrimaryButtonState extends State<SerfixPrimaryButton> {
               duration: const Duration(milliseconds: 160),
               child: widget.isLoading
                   ? SizedBox(
-                      key: ValueKey('loading'),
+                      key: const ValueKey('loading'),
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(

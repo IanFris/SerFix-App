@@ -24,20 +24,21 @@ frontend/             Aplikasi mobile Flutter
 
 1. Pasang lingkungan PHP dengan ekstensi PDO MySQL, Apache, dan MySQL (misalnya Laragon).
 2. Salin proyek ke direktori web sebagai `serfix` (contoh Laragon: `C:\laragon\www\serfix`).
-3. Sesuaikan host, nama database, pengguna, dan kata sandi MySQL di `api/config/database.php` bila konfigurasi lokal bukan `localhost`, `serfix_db`, `root`, dan kata sandi kosong.
+3. Bila konfigurasi MySQL lokal bukan `localhost`, `serfix_db`, `root`, dan kata sandi kosong, salin `api/config/.env.example` menjadi `api/config/.env` lalu isi `SERFIX_DB_*`. File `.env` tidak ikut di-commit.
 4. Impor `database/schema.sql` melalui phpMyAdmin atau MySQL CLI. Skema membuat database `serfix_db`, seluruh tabel, dan katalog layanan/sparepart awal. Impor ini **tidak** mengonversi atau menghapus data AutoLog.
 5. Impor migrasi `database/migrations/001_user_sessions.sql` dan `database/migrations/002_serfix_additional_features.sql` secara berurutan agar tabel sesi serta fitur chat, lokasi, lampiran, notifikasi, dan ulasan tersedia.
 6. Untuk fitur lanjutan, impor `database/migrations/003_serfix_ten_features.sql`. Migrasi ini menambahkan perangkat push, aset pelanggan, usulan penjadwalan ulang, transaksi payment gateway, antrean sinkronisasi offline, serta indeks pendukung laporan dan pencarian.
 7. Impor `database/migrations/004_serfix_security_inventory_areas.sql` untuk OTP/reset password, area layanan, dan transaksi riwayat stok.
-7. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
-8. Buat login untuk panel web admin dari terminal di folder proyek:
+8. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
+9. Impor `database/migrations/006_serfix_rate_limits.sql` untuk rate limit registrasi, OTP reset password, dan pembuatan pembayaran.
+10. Buat login untuk panel web admin dari terminal di folder proyek:
 
    ```powershell
    php api\admin\create_admin.php
    ```
 
    Skrip meminta email dan kata sandi admin (minimal 12 karakter). Buka `http://localhost/serfix/api/admin/` dan masuk dengan kredensial itu. Dari panel, buat akun staf dengan peran **Admin**, **Manajer**, atau **Teknisi**. Setelah itu, masuk ke aplikasi mobile melalui halaman **Masuk** menggunakan email dan kata sandi akun staf tersebut. Pendaftaran publik di aplikasi hanya membuat akun pelanggan.
-9. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
+11. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
 
 Akun admin awal yang dibuat oleh skrip hanya digunakan untuk masuk ke panel web. Sesi panel terpisah dari autentikasi aplikasi mobile; untuk memakai aplikasi sebagai admin, manajer, atau teknisi, buat akun staf dengan peran yang sesuai dari panel, lalu masuk ke aplikasi menggunakan akun staf itu.
 
@@ -69,11 +70,22 @@ Pastikan perangkat dan komputer berada di jaringan yang dapat saling menjangkau,
 
 ## Konfigurasi integrasi produksi
 
-Atur environment variable PHP/Apache berikut sebelum memakai integrasi eksternal:
+Atur environment variable PHP/Apache (`SetEnv`) atau file `api/config/.env` (contoh lengkap di `api/config/.env.example`). Environment variable server lebih diutamakan daripada file `.env`.
 
-- `SERFIX_PAYMENT_WEBHOOK_SECRET`: secret verifikasi callback payment gateway.
-- `SERFIX_MIDTRANS_SERVER_KEY`: server key Midtrans untuk membuat transaksi Snap.
-- `SERFIX_XENDIT_SECRET_KEY`: secret key Xendit untuk membuat invoice.
+- `SERFIX_ENV=production`: menolak kredensial database `root`/kosong, menolak callback payment tanpa verifikasi, dan menonaktifkan CORS localhost.
+- `SERFIX_DB_HOST`, `SERFIX_DB_PORT`, `SERFIX_DB_NAME`, `SERFIX_DB_USER`, `SERFIX_DB_PASSWORD`: koneksi database.
+- `SERFIX_ALLOWED_ORIGINS`: daftar origin browser yang boleh memanggil API, dipisah koma (mis. `https://app.contoh.com`). Aplikasi mobile/desktop tidak terpengaruh.
+- `SERFIX_MIDTRANS_SERVER_KEY` dan `SERFIX_MIDTRANS_PRODUCTION=true|false`: transaksi Snap Midtrans. Notifikasi Midtrans diverifikasi dengan `signature_key` (SHA512).
+- `SERFIX_XENDIT_SECRET_KEY` dan `SERFIX_XENDIT_CALLBACK_TOKEN`: invoice Xendit; callback diverifikasi lewat header `x-callback-token`.
+- `SERFIX_PAYMENT_WEBHOOK_SECRET`: callback generik `{"gateway_reference","status"}` wajib membawa header `X-SerFix-Signature` = HMAC-SHA256 raw body.
 - `SERFIX_FCM_SERVER_KEY`: server key legacy FCM untuk push notification.
+
+Arahkan URL notifikasi Midtrans/Xendit ke `https://<host>/serfix/api/payments/callback.php`. Callback yang tidak dapat diverifikasi selalu ditolak (HTTP 401); untuk uji lokal tanpa secret, set `SERFIX_ALLOW_UNSIGNED_CALLBACKS=true` (diabaikan pada mode production).
+
+Build aplikasi untuk server produksi dengan HTTPS:
+
+```powershell
+flutter build apk --dart-define=SERFIX_API_URL=https://api.contoh.com/serfix/api
+```
 
 Aktifkan HTTPS pada server produksi, batasi akses folder `backups/`, dan ganti seluruh secret bawaan sebelum deployment.

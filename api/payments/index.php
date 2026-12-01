@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/rate_limit.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['customer', 'admin', 'manager']);
@@ -40,6 +41,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 $input = getRequestData();
 $action = $input['action'] ?? '';
+if (in_array($action, ['create', 'gateway_create'], true)) {
+    enforceRateLimit($db, 'payment:' . $user['id'], 10, 600,
+        'Terlalu banyak percobaan pembayaran. Coba lagi dalam 10 menit.');
+}
 if (!is_string($action)) {
     sendResponse('error', 'Aksi pembayaran tidak valid.', null, 400);
 }
@@ -142,8 +147,8 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
         $paymentId = (int)$db->lastInsertId();
         $gatewayReference = 'SF-' . $paymentId . '-' . bin2hex(random_bytes(8));
         $checkoutUrl = '';
-        $midtransServerKey = getenv('SERFIX_MIDTRANS_SERVER_KEY') ?: '';
-        $xenditSecretKey = getenv('SERFIX_XENDIT_SECRET_KEY') ?: '';
+        $midtransServerKey = serfixEnv('SERFIX_MIDTRANS_SERVER_KEY', '');
+        $xenditSecretKey = serfixEnv('SERFIX_XENDIT_SECRET_KEY', '');
         if (strtolower($provider) === 'midtrans' && $midtransServerKey !== '') {
             $payload = json_encode([
                 'transaction_details' => [
@@ -155,7 +160,9 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
                     'email' => (string)$user['email'],
                 ],
             ]);
-            $ch = curl_init('https://app.sandbox.midtrans.com/snap/v1/transactions');
+            $ch = curl_init(serfixEnv('SERFIX_MIDTRANS_PRODUCTION', 'false') === 'true'
+                ? 'https://app.midtrans.com/snap/v1/transactions'
+                : 'https://app.sandbox.midtrans.com/snap/v1/transactions');
             curl_setopt_array($ch, [
                 CURLOPT_POST => true,
                 CURLOPT_POSTFIELDS => $payload,

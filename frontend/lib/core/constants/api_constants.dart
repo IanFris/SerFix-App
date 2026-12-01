@@ -5,10 +5,15 @@ class ApiConstants {
   // - Web / Windows Desktop: http://localhost/serfix/api
   // - Android Emulator: http://10.0.2.2/serfix/api
   // - HP Fisik Android: ganti ke IP Wi-Fi lokal server
+  // - Build produksi: flutter build apk --dart-define=SERFIX_API_URL=https://api.contoh.com/serfix/api
+  static const String _buildBaseUrl = String.fromEnvironment('SERFIX_API_URL');
   static String _customBaseUrl = '';
 
   static String get baseUrl {
     if (_customBaseUrl.isNotEmpty) return _customBaseUrl;
+    if (_buildBaseUrl.isNotEmpty) {
+      return _buildBaseUrl.trim().replaceAll(RegExp(r'/$'), '');
+    }
 
     if (kIsWeb) return 'http://localhost/serfix/api';
 

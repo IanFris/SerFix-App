@@ -618,7 +618,7 @@ if ($action === 'notification') {
                   VALUES (:user_id, :request_id, :title, :message)')
        ->execute([':user_id' => $user['id'], ':request_id' => $requestId ?: null,
                   ':title' => mb_substr($title, 0, 160), ':message' => mb_substr($message, 0, 500)]);
-    $fcmKey = getenv('SERFIX_FCM_SERVER_KEY') ?: '';
+    $fcmKey = serfixEnv('SERFIX_FCM_SERVER_KEY', '');
     if ($fcmKey !== '') {
         $tokens = $db->prepare('SELECT token FROM push_devices WHERE user_id=:id');
         $tokens->execute([':id' => $user['id']]);

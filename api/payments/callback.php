@@ -1,6 +1,18 @@
 <?php
 declare(strict_types=1);
 
+// ====================================================================
+// SerFix - Callback / webhook payment gateway
+// Format yang didukung (selalu diverifikasi; gagal = ditolak):
+//  1. Midtrans notification: order_id, status_code, gross_amount,
+//     transaction_status, signature_key = SHA512(order_id + status_code +
+//     gross_amount + SERFIX_MIDTRANS_SERVER_KEY)
+//  2. Xendit invoice callback: external_id, status; header
+//     x-callback-token = SERFIX_XENDIT_CALLBACK_TOKEN
+//  3. Generik: {"gateway_reference": "...", "status": "..."}; header
+//     X-SerFix-Signature = HMAC-SHA256(raw body, SERFIX_PAYMENT_WEBHOOK_SECRET)
+// ====================================================================
+
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 
@@ -8,26 +20,70 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Callback payment gateway menggunakan POST.', null, 405);
 }
 
-$db = (new Database())->getConnection();
-$input = getRequestData();
-$gatewayReference = trim((string)($input['gateway_reference'] ?? ''));
-$rawStatus = strtolower(trim((string)($input['status'] ?? '')));
-$signature = trim((string)($input['signature'] ?? ''));
+function callbackHeader(string $name): string {
+    $key = 'HTTP_' . strtoupper(str_replace('-', '_', $name));
+    return trim((string)($_SERVER[$key] ?? ''));
+}
 
-$secret = getenv('SERFIX_PAYMENT_WEBHOOK_SECRET') ?: '';
-if ($secret !== '' && !hash_equals(hash_hmac('sha256', json_encode($input), $secret), $signature)) {
+$rawBody = (string)file_get_contents('php://input');
+$input = json_decode($rawBody, true);
+if (!is_array($input)) {
+    $input = $_POST;
+}
+
+$gatewayReference = '';
+$rawStatus = '';
+$verified = false;
+
+if (isset($input['order_id'], $input['signature_key'])) {
+    // --- Midtrans ---
+    $serverKey = (string)serfixEnv('SERFIX_MIDTRANS_SERVER_KEY', '');
+    $gatewayReference = trim((string)$input['order_id']);
+    $rawStatus = strtolower(trim((string)($input['transaction_status'] ?? '')));
+    if ($serverKey !== '') {
+        $expected = hash('sha512', $gatewayReference . (string)($input['status_code'] ?? '') .
+            (string)($input['gross_amount'] ?? '') . $serverKey);
+        $verified = hash_equals($expected, (string)$input['signature_key']);
+    }
+    // Kartu kredit dengan fraud_status "challenge" belum dianggap lunas.
+    if ($rawStatus === 'capture' && strtolower((string)($input['fraud_status'] ?? 'accept')) !== 'accept') {
+        $rawStatus = 'pending';
+    }
+} elseif (isset($input['external_id']) && callbackHeader('x-callback-token') !== '') {
+    // --- Xendit ---
+    $callbackToken = (string)serfixEnv('SERFIX_XENDIT_CALLBACK_TOKEN', '');
+    $gatewayReference = trim((string)$input['external_id']);
+    $rawStatus = strtolower(trim((string)($input['status'] ?? '')));
+    $verified = $callbackToken !== '' && hash_equals($callbackToken, callbackHeader('x-callback-token'));
+} else {
+    // --- Generik (HMAC raw body) ---
+    $secret = (string)serfixEnv('SERFIX_PAYMENT_WEBHOOK_SECRET', '');
+    $gatewayReference = trim((string)($input['gateway_reference'] ?? ''));
+    $rawStatus = strtolower(trim((string)($input['status'] ?? '')));
+    $signature = strtolower(callbackHeader('X-SerFix-Signature'));
+    if ($secret !== '') {
+        $verified = $signature !== '' && hash_equals(hash_hmac('sha256', $rawBody, $secret), $signature);
+    } else {
+        $verified = !serfixIsProduction() &&
+            serfixEnv('SERFIX_ALLOW_UNSIGNED_CALLBACKS', 'false') === 'true';
+    }
+}
+
+if (!$verified) {
+    error_log('SerFix gateway callback ditolak: signature/token tidak valid untuk ' . $gatewayReference);
     sendResponse('error', 'Signature callback tidak valid.', null, 401);
 }
 if ($gatewayReference === '') {
     sendResponse('error', 'Referensi gateway wajib diisi.', null, 400);
 }
 
-$status = in_array($rawStatus, ['paid', 'settlement', 'success', 'capture'], true)
+$status = in_array($rawStatus, ['paid', 'settled', 'settlement', 'success', 'capture'], true)
     ? 'paid'
-    : (in_array($rawStatus, ['expired', 'failed', 'rejected', 'denied'], true)
+    : (in_array($rawStatus, ['expired', 'expire', 'failed', 'rejected', 'denied', 'deny', 'cancel'], true)
         ? 'rejected'
         : 'pending');
 
+$db = (new Database())->getConnection();
 $db->beginTransaction();
 try {
     $txn = $db->prepare('SELECT payment_id FROM payment_gateway_transactions
@@ -40,33 +96,37 @@ try {
     }
     $db->prepare('UPDATE payment_gateway_transactions SET raw_status = :raw_status
                   WHERE gateway_reference = :reference')
-       ->execute([':raw_status' => $rawStatus ?: 'pending',
+       ->execute([':raw_status' => mb_substr($rawStatus ?: 'pending', 0, 40),
                   ':reference' => $gatewayReference]);
     if ($status !== 'pending') {
-        $db->prepare('UPDATE payments SET status = :status,
-                      paid_at = IF(:paid_status = "paid", NOW(), NULL)
-                      WHERE id = :payment_id')
-           ->execute([
-               ':status' => $status,
-               ':paid_status' => $status,
-               ':payment_id' => (int)$paymentId,
-           ]);
-        $payment = $db->prepare('SELECT service_request_id, customer_id
-                                 FROM payments WHERE id = :payment_id');
-        $payment->execute([':payment_id' => (int)$paymentId]);
-        $paymentRow = $payment->fetch(PDO::FETCH_ASSOC);
-        if ($paymentRow) {
-            $db->prepare('INSERT INTO service_notifications
-                          (user_id, service_request_id, title, message)
-                          VALUES (:user_id, :request_id, :title, :message)')
-               ->execute([
-                   ':user_id' => (int)$paymentRow['customer_id'],
-                   ':request_id' => (int)$paymentRow['service_request_id'],
-                   ':title' => 'Pembayaran diperbarui',
-                   ':message' => $status === 'paid'
-                       ? 'Pembayaran Anda telah diterima.'
-                       : 'Pembayaran ditolak atau tidak berhasil.',
-               ]);
+        // Hanya pembayaran yang masih pending yang boleh berubah, sehingga
+        // callback berulang/terlambat tidak membatalkan pembayaran yang lunas.
+        $update = $db->prepare('UPDATE payments SET status = :status,
+                                paid_at = IF(:paid_status = "paid", NOW(), NULL)
+                                WHERE id = :payment_id AND status = "pending"');
+        $update->execute([
+            ':status' => $status,
+            ':paid_status' => $status,
+            ':payment_id' => (int)$paymentId,
+        ]);
+        if ($update->rowCount() > 0) {
+            $payment = $db->prepare('SELECT service_request_id, customer_id
+                                     FROM payments WHERE id = :payment_id');
+            $payment->execute([':payment_id' => (int)$paymentId]);
+            $paymentRow = $payment->fetch(PDO::FETCH_ASSOC);
+            if ($paymentRow) {
+                $db->prepare('INSERT INTO service_notifications
+                              (user_id, service_request_id, title, message)
+                              VALUES (:user_id, :request_id, :title, :message)')
+                   ->execute([
+                       ':user_id' => (int)$paymentRow['customer_id'],
+                       ':request_id' => (int)$paymentRow['service_request_id'],
+                       ':title' => 'Pembayaran diperbarui',
+                       ':message' => $status === 'paid'
+                           ? 'Pembayaran Anda telah diterima.'
+                           : 'Pembayaran ditolak atau tidak berhasil.',
+                   ]);
+            }
         }
     }
     $db->commit();

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../helpers/rate_limit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Gunakan metode POST.', null, 405);
@@ -17,6 +18,10 @@ if ($action === 'request') {
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         sendResponse('error', 'Format email tidak valid.', null, 400);
     }
+    enforceRateLimit($db, 'otp-request-ip:' . clientIp(), 10, 3600,
+        'Terlalu banyak permintaan OTP. Coba lagi nanti.');
+    enforceRateLimit($db, 'otp-request-email:' . strtolower($email), 3, 900,
+        'Kode OTP sudah dikirim. Tunggu 15 menit sebelum meminta kode baru.');
 
     $stmt = $db->prepare('SELECT id, name FROM users WHERE email = :email LIMIT 1');
     $stmt->execute([':email' => $email]);
@@ -48,6 +53,8 @@ if ($action === 'reset') {
         strlen($password) < 6 || strlen($password) > 72) {
         sendResponse('error', 'Email, OTP, atau password baru tidak valid.', null, 400);
     }
+    enforceRateLimit($db, 'otp-reset-ip:' . clientIp(), 20, 900,
+        'Terlalu banyak percobaan reset password. Coba lagi dalam 15 menit.');
 
     $db->beginTransaction();
     try {

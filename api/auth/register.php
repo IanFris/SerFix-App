@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/rate_limit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse("error", "Metode request tidak didukung. Gunakan POST.", null, 405);
@@ -35,6 +36,8 @@ if (strlen($password) < 6 || strlen($password) > 72) {
 }
 
 $db = (new Database())->getConnection();
+enforceRateLimit($db, 'register:' . clientIp(), 5, 3600,
+    'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.');
 
 try {
     $checkStmt = $db->prepare("SELECT id FROM users WHERE email = :email LIMIT 1");

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -18,6 +19,32 @@ class ApiException implements Exception {
 }
 
 class ApiService {
+  static const _timeout = Duration(seconds: 20);
+
+  /// Menjalankan request HTTP dengan batas waktu dan pesan error yang jelas.
+  /// Request tidak diulang otomatis agar operasi mutasi tidak terkirim dua kali.
+  static Future<http.Response> _send(Future<http.Response> request) async {
+    try {
+      return await request.timeout(_timeout);
+    } on TimeoutException {
+      throw const ApiException(
+          'Server tidak merespons. Periksa koneksi lalu coba lagi.', 408);
+    } on http.ClientException {
+      throw const ApiException(
+          'Tidak dapat terhubung ke server. Periksa koneksi atau Base URL.');
+    }
+  }
+
+  static Future<dynamic> _publicPost(
+      String url, Map<String, dynamic> body) async {
+    final response = await _send(http.post(
+      Uri.parse(url),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    ));
+    return _response(response)['data'];
+  }
+
   static Future<Map<String, String>> _headers({
     bool jsonContentType = false,
     String? tokenOverride,
@@ -61,20 +88,20 @@ class ApiService {
   }
 
   static Future<dynamic> _getData(String url) async {
-    final response = await http.get(
+    final response = await _send(http.get(
       Uri.parse(url),
       headers: await _headers(),
-    );
+    ));
     return _response(response)['data'];
   }
 
   static Future<dynamic> _postData(
       String url, Map<String, dynamic> body) async {
-    final response = await http.post(
+    final response = await _send(http.post(
       Uri.parse(url),
       headers: await _headers(jsonContentType: true),
       body: jsonEncode(body),
-    );
+    ));
     return _response(response)['data'];
   }
 
@@ -87,12 +114,8 @@ class ApiService {
 
   static Future<User> login(String email, String password,
       {String otp = ''}) async {
-    final response = await http.post(
-      Uri.parse(ApiConstants.login),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password, 'otp': otp}),
-    );
-    final data = _response(response)['data'] as Map<String, dynamic>;
+    final data = await _publicPost(ApiConstants.login,
+        {'email': email, 'password': password, 'otp': otp}) as Map<String, dynamic>;
     final userData = Map<String, dynamic>.from(
       data['user'] as Map<String, dynamic>,
     )..['token'] = data['token'];
@@ -104,12 +127,8 @@ class ApiService {
     String email,
     String password,
   ) async {
-    final response = await http.post(
-      Uri.parse(ApiConstants.register),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'name': name, 'email': email, 'password': password}),
-    );
-    final data = _response(response)['data'] as Map<String, dynamic>;
+    final data = await _publicPost(ApiConstants.register,
+        {'name': name, 'email': email, 'password': password}) as Map<String, dynamic>;
     final userData = Map<String, dynamic>.from(
       data['user'] as Map<String, dynamic>,
     )..['token'] = data['token'];
@@ -600,14 +619,14 @@ class ApiService {
           {'action': 'offline_sync', 'mutations': mutations}));
 
   static Future<void> requestPasswordOtp(String email) =>
-      _postData(ApiConstants.password, {'action': 'request', 'email': email});
+      _publicPost(ApiConstants.password, {'action': 'request', 'email': email});
 
   static Future<void> resetPassword({
     required String email,
     required String otp,
     required String password,
   }) =>
-      _postData(ApiConstants.password, {
+      _publicPost(ApiConstants.password, {
         'action': 'reset',
         'email': email,
         'otp': otp,

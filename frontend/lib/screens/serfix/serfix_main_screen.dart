@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -1708,7 +1707,7 @@ class _RequestCard extends StatelessWidget {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text('SERFIX - INVOICE',
-                      style: pw.TextStyle(
+                      style: const pw.TextStyle(
                           fontSize: 22, fontWeight: pw.FontWeight.bold)),
                   pw.SizedBox(height: 12),
                   pw.Text('Invoice: SF-${request.id}'),
@@ -1722,7 +1721,7 @@ class _RequestCard extends StatelessWidget {
                   pw.SizedBox(height: 16),
                   pw.Text(
                     'Total: Rp${invoice['final_amount']}',
-                    style: pw.TextStyle(
+                    style: const pw.TextStyle(
                         fontSize: 16, fontWeight: pw.FontWeight.bold),
                   ),
                   pw.SizedBox(height: 24),
@@ -1856,8 +1855,9 @@ class _RequestCard extends StatelessWidget {
           requestId: request.id,
           scheduledAt: scheduled,
           reason: 'Pelanggan mengusulkan jadwal baru.');
-      if (context.mounted)
+      if (context.mounted) {
         _message(context, 'Usulan jadwal dikirim untuk persetujuan.');
+      }
     } catch (error) {
       if (context.mounted) _message(context, error.toString(), error: true);
     }

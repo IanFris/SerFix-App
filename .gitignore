@@ -50,3 +50,6 @@ migrate_working_dir/
 /api/uploads/*
 !/api/uploads/.gitkeep
 !/api/uploads/.htaccess
+
+# Backend secrets
+/api/config/.env
