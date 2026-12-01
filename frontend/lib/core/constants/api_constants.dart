@@ -10,12 +10,12 @@ class ApiConstants {
   static String get baseUrl {
     if (_customBaseUrl.isNotEmpty) return _customBaseUrl;
 
-    if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) {
-      return 'http://localhost/serfix/api';
-    } else {
-      // Android Emulator loopback
-      return 'http://10.0.2.2/serfix/api';
-    }
+    if (kIsWeb) return 'http://localhost/serfix/api';
+
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'http://10.0.2.2/serfix/api',
+      _ => 'http://localhost/serfix/api',
+    };
   }
 
   static void setCustomBaseUrl(String url) {

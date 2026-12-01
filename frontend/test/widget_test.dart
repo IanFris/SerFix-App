@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:serfix/core/constants/api_constants.dart';
 import 'package:serfix/models/user.dart';
 import 'package:serfix/providers/auth_provider.dart';
 import 'package:serfix/providers/serfix_provider.dart';
@@ -6,6 +8,20 @@ import 'package:serfix/providers/settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('API defaults use the host address for iOS and emulator loopback for Android',
+      () {
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      ApiConstants.setCustomBaseUrl('');
+    });
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(ApiConstants.baseUrl, 'http://localhost/serfix/api');
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(ApiConstants.baseUrl, 'http://10.0.2.2/serfix/api');
+  });
+
   test('onboarding completion is persisted between app launches', () async {
     SharedPreferences.setMockInitialValues({});
     final settings = SettingsProvider();
