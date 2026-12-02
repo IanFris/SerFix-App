@@ -9,6 +9,20 @@ class SessionService {
       'autolog_guest_active_vehicle_id';
   static const String _keySerfixCache = 'serfix_offline_cache';
   static const String _keySerfixMutations = 'serfix_offline_mutations';
+  // Token push milik perangkat (bukan akun), sehingga tetap ada setelah logout
+  // dan didaftarkan ulang ke akun berikutnya yang masuk.
+  static const String _keyPushToken = 'serfix_push_token';
+
+  static Future<void> savePushToken(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyPushToken, token);
+  }
+
+  static Future<String?> getPushToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_keyPushToken);
+    return token == null || token.isEmpty ? null : token;
+  }
 
   static Future<void> saveSerfixCache(Map<String, dynamic> cache) async {
     final prefs = await SharedPreferences.getInstance();

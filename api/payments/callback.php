@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Callback payment gateway menggunakan POST.', null, 405);
@@ -115,17 +116,12 @@ try {
             $payment->execute([':payment_id' => (int)$paymentId]);
             $paymentRow = $payment->fetch(PDO::FETCH_ASSOC);
             if ($paymentRow) {
-                $db->prepare('INSERT INTO service_notifications
-                              (user_id, service_request_id, title, message)
-                              VALUES (:user_id, :request_id, :title, :message)')
-                   ->execute([
-                       ':user_id' => (int)$paymentRow['customer_id'],
-                       ':request_id' => (int)$paymentRow['service_request_id'],
-                       ':title' => 'Pembayaran diperbarui',
-                       ':message' => $status === 'paid'
-                           ? 'Pembayaran Anda telah diterima.'
-                           : 'Pembayaran ditolak atau tidak berhasil.',
-                   ]);
+                notifyUsers($db, [(int)$paymentRow['customer_id']], (int)$paymentRow['service_request_id'],
+                    $status === 'paid' ? 'Pembayaran diterima' : 'Pembayaran gagal',
+                    $status === 'paid'
+                        ? 'Pembayaran Anda telah diterima.'
+                        : 'Pembayaran ditolak atau tidak berhasil.',
+                    'payment');
             }
         }
     }

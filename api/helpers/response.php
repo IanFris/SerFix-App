@@ -47,11 +47,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
  */
 function sendResponse(string $status, string $message, $data = null, int $httpCode = 200): void {
     http_response_code($httpCode);
-    echo json_encode([
+    $body = (string)json_encode([
         "status"  => $status,
         "message" => $message,
         "data"    => $data
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    // Bila ada push yang akan dikirim setelah respons (lihat notifications.php),
+    // tutup koneksi lebih dulu agar aplikasi tidak menunggu FCM.
+    $closeEarly = !empty($GLOBALS['serfix_push_queue']) && !ini_get('zlib.output_compression');
+    if ($closeEarly) {
+        header('Content-Length: ' . strlen($body));
+        header('Connection: close');
+    }
+    echo $body;
+    if ($closeEarly) {
+        while (ob_get_level() > 0) {
+            ob_end_flush();
+        }
+        flush();
+    }
     exit;
 }
 

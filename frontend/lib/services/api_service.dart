@@ -350,8 +350,19 @@ class ApiService {
       _mapList(
           await _getData('${ApiConstants.enhancements}?action=notifications'));
 
-  static Future<void> readNotifications() async => await _postData(
-      ApiConstants.enhancements, {'action': 'read_notifications'});
+  static Future<void> readNotifications({int? id}) async => await _postData(
+      ApiConstants.enhancements,
+      {'action': 'read_notifications', if (id != null) 'id': id});
+
+  /// Status ringan untuk polling: jumlah belum dibaca, ID notifikasi terbaru,
+  /// dan `version` yang berubah setiap kali data pengajuan berubah.
+  static Future<Map<String, dynamic>> getSyncState() async {
+    final data = await _getData('${ApiConstants.enhancements}?action=sync');
+    if (data is! Map) {
+      throw const ApiException('Format sinkronisasi tidak valid.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
 
   static Future<List<Map<String, dynamic>>> getMessages(int requestId) async =>
       _mapList(await _getData(
@@ -439,12 +450,19 @@ class ApiService {
     return data is Map ? Map<String, dynamic>.from(data) : {};
   }
 
-  static Future<void> registerPushDevice(String token, String platform) =>
+  static Future<void> registerPushDevice(String token, String platform,
+          {String? previousToken}) =>
       _postData(ApiConstants.enhancements, {
         'action': 'register_push',
         'token': token,
         'platform': platform,
+        if (previousToken != null && previousToken != token)
+          'previous_token': previousToken,
       });
+
+  static Future<void> unregisterPushDevice(String token) =>
+      _postData(ApiConstants.enhancements,
+          {'action': 'unregister_push', 'token': token});
 
   static Future<List<Map<String, dynamic>>> getAssets() async =>
       _mapList(await _getData('${ApiConstants.enhancements}?action=assets'));

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 function request_datetime(mixed $value): ?string
 {
@@ -34,16 +35,7 @@ function request_add_event(PDO $db, int $requestId, ?int $actorId, string $type,
 
 function request_add_notification(PDO $db, int $userId, int $requestId, string $title, string $message): void
 {
-    $stmt = $db->prepare(
-        'INSERT INTO service_notifications (user_id, service_request_id, title, message)
-         VALUES (:user_id, :request_id, :title, :message)'
-    );
-    $stmt->execute([
-        ':user_id' => $userId,
-        ':request_id' => $requestId,
-        ':title' => mb_substr($title, 0, 160),
-        ':message' => mb_substr($message, 0, 500),
-    ]);
+    notifyUsers($db, [$userId], $requestId, $title, $message, 'request');
 }
 
 function request_list_query(): string
@@ -227,6 +219,8 @@ if ($action === 'create') {
         ]);
         $id = (int)$db->lastInsertId();
         request_add_event($db, $id, $user['id'], 'requested', 'Pengajuan servis dibuat.');
+        notifyUsers($db, staffUserIds($db), $id, 'Pengajuan servis baru',
+            sprintf('#%d %s di %s menunggu penugasan teknisi.', $id, $deviceName, $area), 'request');
         $db->commit();
         sendResponse('success', 'Pengajuan servis berhasil dibuat.', ['id' => $id], 201);
     } catch (Throwable $exception) {
@@ -317,6 +311,9 @@ if ($action === 'assign') {
             'Teknisi ditugaskan',
             'Jadwal servis Anda telah dikonfirmasi. Pantau teknisi dari halaman layanan.'
         );
+        notifyUsers($db, [$technicianId], $requestId, 'Tugas servis baru',
+            sprintf('#%d %s dijadwalkan %s.', $requestId, (string)$request['device_name'],
+                date('d/m/Y H:i', strtotime($scheduledAt))), 'request');
         $db->commit();
         sendResponse('success', 'Teknisi berhasil ditugaskan.', null);
     } catch (Throwable $exception) {
@@ -343,6 +340,9 @@ if ($action === 'approve_estimate') {
         sendResponse('error', 'Estimasi tidak ditemukan atau tidak menunggu persetujuan.', null, 409);
     }
     request_add_event($db, $requestId, $user['id'], 'estimate_approved', 'Pelanggan menyetujui estimasi biaya.');
+    notifyUsers($db, [requestParticipantIds($db, $requestId)['technician']], $requestId,
+        'Estimasi disetujui', sprintf('Pelanggan menyetujui estimasi #%d. Pekerjaan dapat dimulai.', $requestId),
+        'estimate');
     sendResponse('success', 'Estimasi biaya disetujui.', null);
 }
 
@@ -388,6 +388,10 @@ if ($action === 'cancel') {
         $db->prepare('UPDATE service_requests SET status = "cancelled" WHERE id = :id')
             ->execute([':id' => $requestId]);
         request_add_event($db, $requestId, $user['id'], 'cancelled', 'Pengajuan servis dibatalkan.');
+        $participants = requestParticipantIds($db, $requestId);
+        notifyUsers($db, [$participants['customer'], $participants['technician']], $requestId,
+            'Servis dibatalkan', sprintf('Pengajuan servis #%d telah dibatalkan.', $requestId),
+            'request', (int)$user['id']);
         $db->commit();
         sendResponse('success', 'Pengajuan servis dibatalkan.', null);
     } catch (Throwable $exception) {

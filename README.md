@@ -31,14 +31,15 @@ frontend/             Aplikasi mobile Flutter
 7. Impor `database/migrations/004_serfix_security_inventory_areas.sql` untuk OTP/reset password, area layanan, dan transaksi riwayat stok.
 8. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
 9. Impor `database/migrations/006_serfix_rate_limits.sql` untuk rate limit registrasi, OTP reset password, dan pembuatan pembayaran.
-10. Buat login untuk panel web admin dari terminal di folder proyek:
+10. Impor `database/migrations/007_serfix_realtime_notifications.sql` untuk kategori notifikasi dan indeks sinkronisasi real-time.
+11. Buat login untuk panel web admin dari terminal di folder proyek:
 
    ```powershell
    php api\admin\create_admin.php
    ```
 
    Skrip meminta email dan kata sandi admin (minimal 12 karakter). Buka `http://localhost/serfix/api/admin/` dan masuk dengan kredensial itu. Dari panel, buat akun staf dengan peran **Admin**, **Manajer**, atau **Teknisi**. Setelah itu, masuk ke aplikasi mobile melalui halaman **Masuk** menggunakan email dan kata sandi akun staf tersebut. Pendaftaran publik di aplikasi hanya membuat akun pelanggan.
-11. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
+12. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
 
 Akun admin awal yang dibuat oleh skrip hanya digunakan untuk masuk ke panel web. Sesi panel terpisah dari autentikasi aplikasi mobile; untuk memakai aplikasi sebagai admin, manajer, atau teknisi, buat akun staf dengan peran yang sesuai dari panel, lalu masuk ke aplikasi menggunakan akun staf itu.
 
@@ -78,7 +79,7 @@ Atur environment variable PHP/Apache (`SetEnv`) atau file `api/config/.env` (con
 - `SERFIX_MIDTRANS_SERVER_KEY` dan `SERFIX_MIDTRANS_PRODUCTION=true|false`: transaksi Snap Midtrans. Notifikasi Midtrans diverifikasi dengan `signature_key` (SHA512).
 - `SERFIX_XENDIT_SECRET_KEY` dan `SERFIX_XENDIT_CALLBACK_TOKEN`: invoice Xendit; callback diverifikasi lewat header `x-callback-token`.
 - `SERFIX_PAYMENT_WEBHOOK_SECRET`: callback generik `{"gateway_reference","status"}` wajib membawa header `X-SerFix-Signature` = HMAC-SHA256 raw body.
-- `SERFIX_FCM_SERVER_KEY`: server key legacy FCM untuk push notification.
+- `SERFIX_FCM_SERVICE_ACCOUNT`: path file JSON service account Firebase untuk push notification (FCM HTTP v1). Simpan di luar folder web. Tanpa variabel ini notifikasi tetap tersimpan dan tampil di aplikasi melalui sinkronisasi berkala, hanya push ke perangkat yang nonaktif. (API legacy `SERFIX_FCM_SERVER_KEY` sudah dimatikan Google dan tidak dipakai lagi.)
 
 Arahkan URL notifikasi Midtrans/Xendit ke `https://<host>/serfix/api/payments/callback.php`. Callback yang tidak dapat diverifikasi selalu ditolak (HTTP 401); untuk uji lokal tanpa secret, set `SERFIX_ALLOW_UNSIGNED_CALLBACKS=true` (diabaikan pada mode production).
 

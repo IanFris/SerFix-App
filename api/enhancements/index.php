@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['customer', 'technician', 'admin', 'manager']);
@@ -22,11 +23,50 @@ function canAccessRequest(PDO $db, array $user, int $requestId): bool
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $action = trim((string)($_GET['action'] ?? ''));
     if ($action === 'notifications') {
-        $stmt = $db->prepare('SELECT id, service_request_id, title, message, is_read, created_at
+        $stmt = $db->prepare('SELECT id, service_request_id, type, title, message, is_read, created_at
                               FROM service_notifications WHERE user_id = :user_id
                               ORDER BY created_at DESC, id DESC LIMIT 100');
         $stmt->execute([':user_id' => $user['id']]);
         sendResponse('success', 'Notifikasi berhasil diambil.', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+    if ($action === 'sync') {
+        // Endpoint ringan untuk polling: klien hanya memuat ulang data bila
+        // `version` atau `latest_notification_id` berubah.
+        $notif = $db->prepare('SELECT COALESCE(SUM(is_read = 0), 0) AS unread, COALESCE(MAX(id), 0) AS latest
+                               FROM service_notifications WHERE user_id = :user_id');
+        $notif->execute([':user_id' => $user['id']]);
+        $notifRow = $notif->fetch(PDO::FETCH_ASSOC);
+
+        $scope = match ($user['role']) {
+            'customer' => 'sr.customer_id = :scope_user',
+            'technician' => 'sr.technician_id = :scope_user',
+            default => '1 = 1',
+        };
+        $scopeParams = $scope === '1 = 1' ? [] : [':scope_user' => $user['id']];
+        $requests = $db->prepare("SELECT COUNT(*) AS total, COALESCE(MAX(sr.updated_at), '') AS changed
+                                  FROM service_requests sr WHERE $scope");
+        $requests->execute($scopeParams);
+        $events = $db->prepare("SELECT COALESCE(MAX(e.id), 0) FROM service_request_events e
+                                JOIN service_requests sr ON sr.id = e.service_request_id WHERE $scope");
+        $events->execute($scopeParams);
+        $parts = [$requests->fetch(PDO::FETCH_ASSOC), (int)$events->fetchColumn()];
+        if ($user['role'] === 'customer') {
+            $payments = $db->prepare('SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(status = "paid"), 0)
+                                      FROM payments WHERE customer_id = :customer_id');
+            $payments->execute([':customer_id' => $user['id']]);
+            $parts[] = $payments->fetch(PDO::FETCH_NUM);
+        } elseif (in_array($user['role'], ['admin', 'manager'], true)) {
+            $parts[] = $db->query('SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(status = "pending"), 0)
+                                   FROM payments')->fetch(PDO::FETCH_NUM);
+            $parts[] = $db->query('SELECT COUNT(*), COALESCE(SUM(status = "pending"), 0)
+                                   FROM warranty_claims')->fetch(PDO::FETCH_NUM);
+        }
+        sendResponse('success', 'Status sinkronisasi berhasil diambil.', [
+            'unread_count' => (int)$notifRow['unread'],
+            'latest_notification_id' => (int)$notifRow['latest'],
+            'version' => sha1(json_encode($parts)),
+            'server_time' => date('c'),
+        ]);
     }
     if ($action === 'assets') {
         if ($user['role'] !== 'customer') {
@@ -301,7 +341,13 @@ $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
 if (!is_string($action)) sendResponse('error', 'Aksi tidak valid.', null, 400);
 
 if ($action === 'read_notifications') {
-    $db->prepare('UPDATE service_notifications SET is_read = 1 WHERE user_id = :user_id')
+    $notificationId = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
+    if ($notificationId) {
+        $db->prepare('UPDATE service_notifications SET is_read = 1 WHERE user_id = :user_id AND id = :id')
+           ->execute([':user_id' => $user['id'], ':id' => $notificationId]);
+        sendResponse('success', 'Notifikasi telah dibaca.', null);
+    }
+    $db->prepare('UPDATE service_notifications SET is_read = 1 WHERE user_id = :user_id AND is_read = 0')
        ->execute([':user_id' => $user['id']]);
     sendResponse('success', 'Semua notifikasi telah dibaca.', null);
 }
@@ -383,9 +429,10 @@ if ($action === 'voucher') {
     $db->prepare('INSERT INTO promo_vouchers
                   (code,name,description,discount_type,discount_value,minimum_amount,usage_limit,starts_at,expires_at)
                   VALUES (:code,:name,:description,:type,:value,:minimum,:limit,:starts,:expires)
-                  ON DUPLICATE KEY UPDATE name=:name, description=:description,
-                  discount_type=:type, discount_value=:value, minimum_amount=:minimum,
-                  usage_limit=:limit, starts_at=:starts, expires_at=:expires, is_active=1')
+                  ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description),
+                  discount_type=VALUES(discount_type), discount_value=VALUES(discount_value),
+                  minimum_amount=VALUES(minimum_amount), usage_limit=VALUES(usage_limit),
+                  starts_at=VALUES(starts_at), expires_at=VALUES(expires_at), is_active=1')
        ->execute([
            ':code' => mb_substr($code, 0, 40), ':name' => $name,
            ':description' => mb_substr(trim((string)($input['description'] ?? '')), 0, 500),
@@ -472,6 +519,8 @@ if ($action === 'cancellation') {
     $db->prepare('INSERT INTO cancellation_requests (service_request_id,customer_id,reason)
                   VALUES (:request_id,:customer_id,:reason)')
        ->execute([':request_id' => $requestId, ':customer_id' => $user['id'], ':reason' => $reason]);
+    notifyUsers($db, staffUserIds($db), $requestId, 'Permintaan pembatalan',
+        sprintf('Pelanggan meminta pembatalan servis #%d: %s', $requestId, $reason), 'cancellation');
     sendResponse('success', 'Permintaan pembatalan dikirim.', null, 201);
 }
 if ($action === 'decide_cancellation') {
@@ -507,6 +556,19 @@ if ($action === 'decide_cancellation') {
                           ':amount' => $refundAmount, ':processor' => $user['id']]);
         }
     }
+    $cancelRequestId = (int)$row['service_request_id'];
+    notifyUsers($db, [(int)$row['customer_id']], $cancelRequestId,
+        $decision === 'approved' ? 'Pembatalan disetujui' : 'Pembatalan ditolak',
+        $decision === 'approved'
+            ? sprintf('Servis #%d dibatalkan.%s', $cancelRequestId,
+                $refundAmount > 0 ? sprintf(' Refund Rp%s akan diproses.', number_format($refundAmount, 0, ',', '.')) : '')
+            : sprintf('Permintaan pembatalan servis #%d ditolak.%s', $cancelRequestId,
+                $notes !== '' ? ' Catatan: ' . $notes : ''),
+        'cancellation');
+    if ($decision === 'approved') {
+        notifyUsers($db, [requestParticipantIds($db, $cancelRequestId)['technician']], $cancelRequestId,
+            'Servis dibatalkan', sprintf('Servis #%d dibatalkan oleh pelanggan.', $cancelRequestId), 'request');
+    }
     $db->commit();
     sendResponse('success', 'Keputusan pembatalan disimpan.', null);
 }
@@ -518,7 +580,8 @@ if ($action === 'route') {
     if ($technicianId === false || $technicianId < 1 || !is_array($sequence)) sendResponse('error', 'Data rute tidak valid.', null, 400);
     $db->prepare('INSERT INTO technician_routes (technician_id,route_date,sequence_json,optimized_distance_km)
                   VALUES (:technician_id,:route_date,:sequence,:distance)
-                  ON DUPLICATE KEY UPDATE sequence_json=:sequence, optimized_distance_km=:distance')
+                  ON DUPLICATE KEY UPDATE sequence_json=VALUES(sequence_json),
+                  optimized_distance_km=VALUES(optimized_distance_km)')
        ->execute([':technician_id' => $technicianId, ':route_date' => $date,
                   ':sequence' => json_encode(array_values($sequence), JSON_UNESCAPED_UNICODE),
                   ':distance' => isset($input['distance_km']) ? (float)$input['distance_km'] : null]);
@@ -564,7 +627,7 @@ if ($action === 'shift') {
     $shiftId = (int)$db->lastInsertId();
     $db->prepare('INSERT INTO technician_shift_assignments (shift_id,technician_id,work_date)
                   VALUES (:shift_id,:technician_id,:work_date)
-                  ON DUPLICATE KEY UPDATE shift_id=:shift_id,status="scheduled"')
+                  ON DUPLICATE KEY UPDATE shift_id=VALUES(shift_id),status="scheduled"')
        ->execute([':shift_id' => $shiftId, ':technician_id' => $technicianId, ':work_date' => $workDate]);
     sendResponse('success', 'Shift teknisi disimpan.', null, 201);
 }
@@ -576,7 +639,7 @@ if ($action === 'permission') {
     if (!in_array($role, ['customer','technician','admin','manager'], true) || $key === '') sendResponse('error', 'Role atau permission tidak valid.', null, 400);
     $db->prepare('INSERT INTO role_permissions (role,permission_key,is_allowed)
                   VALUES (:role,:permission_key,:allowed)
-                  ON DUPLICATE KEY UPDATE is_allowed=:allowed')
+                  ON DUPLICATE KEY UPDATE is_allowed=VALUES(is_allowed)')
        ->execute([':role' => $role, ':permission_key' => $key, ':allowed' => $allowed ? 1 : 0]);
     sendResponse('success', 'Permission diperbarui.', null);
 }
@@ -614,34 +677,7 @@ if ($action === 'notification') {
     $title = trim((string)($input['title'] ?? ''));
     $message = trim((string)($input['message'] ?? ''));
     if ($title === '' || $message === '') sendResponse('error', 'Judul dan pesan notifikasi wajib diisi.', null, 400);
-    $db->prepare('INSERT INTO service_notifications (user_id, service_request_id, title, message)
-                  VALUES (:user_id, :request_id, :title, :message)')
-       ->execute([':user_id' => $user['id'], ':request_id' => $requestId ?: null,
-                  ':title' => mb_substr($title, 0, 160), ':message' => mb_substr($message, 0, 500)]);
-    $fcmKey = serfixEnv('SERFIX_FCM_SERVER_KEY', '');
-    if ($fcmKey !== '') {
-        $tokens = $db->prepare('SELECT token FROM push_devices WHERE user_id=:id');
-        $tokens->execute([':id' => $user['id']]);
-        foreach ($tokens->fetchAll(PDO::FETCH_COLUMN) as $token) {
-            $ch = curl_init('https://fcm.googleapis.com/fcm/send');
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_HTTPHEADER => [
-                    'Authorization: key=' . $fcmKey,
-                    'Content-Type: application/json',
-                ],
-                CURLOPT_POSTFIELDS => json_encode([
-                    'to' => $token,
-                    'notification' => ['title' => $title, 'body' => $message],
-                    'data' => ['service_request_id' => (string)($requestId ?: '')],
-                ]),
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 10,
-            ]);
-            curl_exec($ch);
-            curl_close($ch);
-        }
-    }
+    notifyUsers($db, [(int)$user['id']], $requestId ?: null, $title, $message, 'general');
     sendResponse('success', 'Notifikasi berhasil dibuat.', null, 201);
 }
 if ($action === 'register_push') {
@@ -650,12 +686,32 @@ if ($action === 'register_push') {
     if ($token === '' || mb_strlen($token) > 500) {
      sendResponse('error', 'Token perangkat tidak valid.', null, 400);
     }
+    $previousToken = trim((string)($input['previous_token'] ?? ''));
+    // Satu token = satu perangkat: bila perangkat dipakai akun lain, pindahkan
+    // tokennya. Token lama (setelah refresh) dan token usang (>90 hari) dihapus.
+    $db->prepare('DELETE FROM push_devices WHERE token = :token AND user_id <> :user_id')
+       ->execute([':token' => $token, ':user_id' => $user['id']]);
+    if ($previousToken !== '' && $previousToken !== $token) {
+        $db->prepare('DELETE FROM push_devices WHERE token = :token AND user_id = :user_id')
+           ->execute([':token' => $previousToken, ':user_id' => $user['id']]);
+    }
+    $db->prepare('DELETE FROM push_devices WHERE user_id = :user_id
+                  AND updated_at < DATE_SUB(NOW(), INTERVAL 90 DAY)')
+       ->execute([':user_id' => $user['id']]);
     $db->prepare('INSERT INTO push_devices (user_id, token, platform)
                VALUES (:user_id, :token, :platform)
                ON DUPLICATE KEY UPDATE platform = VALUES(platform), updated_at = CURRENT_TIMESTAMP')
     ->execute([':user_id' => $user['id'], ':token' => $token,
                ':platform' => mb_substr($platform, 0, 30)]);
     sendResponse('success', 'Perangkat berhasil didaftarkan untuk notifikasi push.', null);
+}
+if ($action === 'unregister_push') {
+    $token = trim((string)($input['token'] ?? ''));
+    if ($token !== '') {
+        $db->prepare('DELETE FROM push_devices WHERE token = :token AND user_id = :user_id')
+           ->execute([':token' => $token, ':user_id' => $user['id']]);
+    }
+    sendResponse('success', 'Perangkat tidak lagi menerima notifikasi push.', null);
 }
 if ($action === 'asset') {
     if ($user['role'] !== 'customer') {
@@ -721,6 +777,11 @@ if ($action === 'message') {
     $db->prepare('INSERT INTO service_messages (service_request_id, sender_id, message)
                   VALUES (:request_id, :sender_id, :message)')
        ->execute([':request_id' => $requestId, ':sender_id' => $user['id'], ':message' => $message]);
+    $participants = requestParticipantIds($db, (int)$requestId);
+    notifyUsers($db, [$participants['customer'], $participants['technician']], (int)$requestId,
+        'Pesan baru dari ' . $user['name'],
+        mb_strlen($message) > 140 ? mb_substr($message, 0, 137) . '...' : $message,
+        'message', (int)$user['id']);
     sendResponse('success', 'Pesan berhasil dikirim.', null, 201);
 }
 
@@ -736,15 +797,26 @@ if ($action === 'tracking') {
     $longitude = filter_var($input['longitude'] ?? null, FILTER_VALIDATE_FLOAT);
     $eta = filter_var($input['eta_minutes'] ?? null, FILTER_VALIDATE_INT);
     $note = mb_substr(trim((string)($input['note'] ?? '')), 0, 500);
+    $previous = $db->prepare('SELECT status FROM service_tracking WHERE service_request_id = :request_id');
+    $previous->execute([':request_id' => $requestId]);
+    $previousStatus = $previous->fetchColumn();
     $db->prepare('INSERT INTO service_tracking
                   (service_request_id, status, latitude, longitude, eta_minutes, note)
                   VALUES (:request_id, :status, :latitude, :longitude, :eta, :note)
-                  ON DUPLICATE KEY UPDATE status=:status, latitude=:latitude, longitude=:longitude,
-                  eta_minutes=:eta, note=:note')
+                  ON DUPLICATE KEY UPDATE status=VALUES(status), latitude=VALUES(latitude),
+                  longitude=VALUES(longitude), eta_minutes=VALUES(eta_minutes), note=VALUES(note)')
        ->execute([':request_id' => $requestId, ':status' => $status,
                   ':latitude' => $latitude === false ? null : $latitude,
                   ':longitude' => $longitude === false ? null : $longitude,
                   ':eta' => $eta === false ? null : $eta, ':note' => $note !== '' ? $note : null]);
+    if ($previousStatus !== $status && in_array($status, ['heading', 'arrived'], true)) {
+        notifyUsers($db, [requestParticipantIds($db, (int)$requestId)['customer']], (int)$requestId,
+            $status === 'heading' ? 'Teknisi menuju lokasi' : 'Teknisi telah tiba',
+            $status === 'heading'
+                ? 'Teknisi sedang dalam perjalanan' . ($eta ? sprintf(' (perkiraan %d menit).', $eta) : '.')
+                : 'Teknisi telah tiba di lokasi servis Anda.',
+            'request');
+    }
     sendResponse('success', 'Status pelacakan diperbarui.', null);
 }
 
@@ -792,6 +864,11 @@ if ($action === 'reschedule') {
     $db->prepare('UPDATE service_requests SET technician_id = NULL
                   WHERE id = :request_id AND status = "requested"')
        ->execute([':request_id' => $requestId]);
+    $participants = requestParticipantIds($db, (int)$requestId);
+    notifyUsers($db, [$participants['customer'], $participants['technician'], ...staffUserIds($db)],
+        (int)$requestId, 'Jadwal servis diubah',
+        sprintf('Servis #%d dijadwalkan ulang ke %s.', $requestId, date('d/m/Y H:i', strtotime($scheduled))),
+        'schedule', (int)$user['id']);
     sendResponse('success', 'Jadwal servis diperbarui.', null);
 }
 if ($action === 'propose_reschedule') {
@@ -846,6 +923,12 @@ if ($action === 'propose_reschedule') {
                       (service_request_id, actor_id, event_type, description)
                       VALUES (:request_id, :actor_id, "reschedule_proposed", "Usulan jadwal baru menunggu persetujuan.")')
            ->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+        $participants = requestParticipantIds($db, (int)$requestId);
+        notifyUsers($db, [$participants['customer'], $participants['technician']], (int)$requestId,
+            'Usulan jadwal baru',
+            sprintf('%s mengusulkan jadwal %s untuk servis #%d.', $user['name'],
+                date('d/m/Y H:i', strtotime($scheduled)), $requestId),
+            'schedule', (int)$user['id']);
         $db->commit();
         sendResponse('success', 'Usulan jadwal berhasil dikirim.', null, 201);
     } catch (Throwable $exception) {
@@ -890,6 +973,12 @@ if ($action === 'respond_reschedule') {
                           VALUES (:request_id, :actor_id, "reschedule_approved", "Pelanggan menyetujui jadwal baru.")')
                ->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
         }
+        notifyUsers($db, [requestParticipantIds($db, (int)$requestId)['technician'], (int)$row['proposed_by']],
+            (int)$requestId,
+            $decision === 'approved' ? 'Jadwal baru disetujui' : 'Jadwal baru ditolak',
+            sprintf('Pelanggan %s usulan jadwal servis #%d.',
+                $decision === 'approved' ? 'menyetujui' : 'menolak', $requestId),
+            'schedule', (int)$user['id']);
         $db->commit();
         sendResponse('success', $decision === 'approved' ? 'Jadwal baru disetujui.' : 'Jadwal baru ditolak.', null);
     } catch (Throwable $exception) {
@@ -915,7 +1004,7 @@ if ($action === 'review') {
     $db->prepare('INSERT INTO service_reviews
                   (service_request_id, customer_id, technician_id, rating, review)
                   VALUES (:request_id, :customer_id, :technician_id, :rating, :review)
-                  ON DUPLICATE KEY UPDATE rating=:rating, review=:review')
+                  ON DUPLICATE KEY UPDATE rating=VALUES(rating), review=VALUES(review)')
        ->execute([':request_id' => $requestId, ':customer_id' => $user['id'],
                   ':technician_id' => (int)$request['technician_id'],
                   ':rating' => $rating, ':review' => $review]);

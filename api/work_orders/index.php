@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['technician', 'admin', 'manager', 'customer']);
@@ -87,6 +88,8 @@ try {
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
              VALUES (:request_id, :actor_id, "work_started", "Teknisi memulai pekerjaan.")'
         )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+        notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Pekerjaan dimulai',
+            sprintf('Teknisi mulai mengerjakan servis #%d.', $requestId), 'request');
         $db->commit();
         sendResponse('success', 'Pekerjaan dimulai.', null);
     }
@@ -195,6 +198,9 @@ try {
             }
         }
 
+        $previousDiagnosis = $db->prepare('SELECT diagnosis FROM work_orders WHERE id = :id');
+        $previousDiagnosis->execute([':id' => $workOrderId]);
+        $firstDiagnosis = trim((string)$previousDiagnosis->fetchColumn()) === '';
         $oldEstimate = (float)$request['estimate_amount'];
         $changedEstimate = abs($oldEstimate - $total) >= 0.01;
         $newStatus = $request['status'];
@@ -229,6 +235,12 @@ try {
                 'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
                  VALUES (:request_id, :actor_id, "estimate_updated", "Teknisi memperbarui diagnosis, sparepart, dan estimasi biaya.")'
             )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+        }
+        if ($approvedAt === null && ($changedEstimate || $firstDiagnosis)) {
+            notifyUsers($db, [(int)$request['customer_id']], $requestId,
+                'Estimasi biaya perlu persetujuan',
+                sprintf('Estimasi servis #%d: Rp%s. Setujui agar pekerjaan dapat dilanjutkan.',
+                    $requestId, number_format((float)$total, 0, ',', '.')), 'estimate');
         }
         $db->commit();
         sendResponse(
@@ -280,6 +292,12 @@ try {
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
              VALUES (:request_id, :actor_id, "completed", "Servis selesai; riwayat dan garansi diperbarui.")'
         )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+        notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Servis selesai',
+            (int)$request['warranty_months'] > 0
+                ? sprintf('Servis #%d selesai. Garansi %d bulan aktif; silakan lakukan pembayaran.',
+                    $requestId, (int)$request['warranty_months'])
+                : sprintf('Servis #%d selesai. Silakan lakukan pembayaran.', $requestId),
+            'request');
         $db->commit();
         sendResponse('success', 'Servis selesai dan garansi diterbitkan.', null);
     }

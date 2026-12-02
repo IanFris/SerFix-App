@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/serfix_models.dart';
@@ -8,6 +10,13 @@ import '../services/session_service.dart';
 export '../models/serfix_models.dart';
 
 class SerfixProvider extends ChangeNotifier {
+  SerfixProvider({this.pollInterval = const Duration(seconds: 15)});
+
+  /// Interval sinkronisasi saat aplikasi aktif. Saat gagal, jeda bertambah
+  /// (backoff) hingga [_maxPollInterval].
+  final Duration pollInterval;
+  static const _maxPollInterval = Duration(minutes: 2);
+
   User? _user;
   List<ServiceCategory> _categories = [];
   List<SerfixRequest> _requests = [];
@@ -22,6 +31,19 @@ class SerfixProvider extends ChangeNotifier {
   Map<String, dynamic> _summary = {};
   bool _isLoading = false;
   String? _errorMessage;
+
+  // --- Sinkronisasi real-time (polling) ---
+  Timer? _pollTimer;
+  bool _polling = false;
+  bool _realtimeActive = false;
+  int _pollFailures = 0;
+  String? _syncVersion;
+  int _latestNotificationId = 0;
+  bool _notificationsPrimed = false;
+  int? _serverUnreadCount;
+  DateTime? _lastSyncedAt;
+  final _incoming = StreamController<List<Map<String, dynamic>>>.broadcast();
+  bool _disposed = false;
 
   SerfixRole get role => switch (_user?.role) {
         'technician' => SerfixRole.technician,
@@ -44,13 +66,38 @@ class SerfixProvider extends ChangeNotifier {
   Map<String, dynamic> get summary => Map.unmodifiable(_summary);
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+
+  /// Jumlah notifikasi belum dibaca (dari server bila tersedia).
+  int get unreadCount =>
+      _serverUnreadCount ?? _notifications.where(isUnread).length;
+
+  /// Notifikasi baru yang masuk selama aplikasi terbuka, untuk ditampilkan
+  /// sebagai pemberitahuan in-app.
+  Stream<List<Map<String, dynamic>>> get incomingNotifications =>
+      _incoming.stream;
+
+  static bool isUnread(Map<String, dynamic> item) =>
+      item['is_read'] == 0 || item['is_read'] == false || item['is_read'] == '0';
+
+  static int _asInt(Object? value) =>
+      value is int ? value : int.tryParse('$value') ?? 0;
 
   Future<void> load(User user) async {
+    stopRealtime();
     _user = user;
+    _syncVersion = null;
+    _latestNotificationId = 0;
+    _notificationsPrimed = false;
+    _serverUnreadCount = null;
     await refresh();
+    if (!user.isGuest) {
+      unawaited(_refreshPushRegistration());
+      startRealtime();
+    }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool silent = false}) async {
     if (_user == null || _user!.isGuest) {
       _categories = [];
       _requests = [];
@@ -64,39 +111,68 @@ class SerfixProvider extends ChangeNotifier {
       _technicianReport = [];
       _summary = {};
       _errorMessage = null;
-      notifyListeners();
+      _serverUnreadCount = null;
+      _notify();
       return;
     }
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      _notify();
+    }
     try {
       final results = await Future.wait([
         ApiService.getServiceCatalog(),
         ApiService.getServiceRequests(),
         ApiService.getDashboardSummary(),
+        // Versi diambil bersamaan dengan data; bila endpoint sync belum
+        // tersedia, refresh tetap berjalan.
+        ApiService.getSyncState()
+            .then<Map<String, dynamic>?>((value) => value)
+            .catchError((Object _) => null),
       ]);
-      _categories = results[0] as List<ServiceCategory>;
-      _requests = results[1] as List<SerfixRequest>;
-      _summary = results[2] as Map<String, dynamic>;
-      _notifications = await ApiService.getNotifications();
+      final categories = results[0] as List<ServiceCategory>;
+      final requests = results[1] as List<SerfixRequest>;
+      final summary = results[2] as Map<String, dynamic>;
+      final syncState = results[3] as Map<String, dynamic>?;
+      final notifications = await ApiService.getNotifications();
+      var technicians = _technicians;
+      var parts = _parts;
+      var warranties = _warranties;
+      var payments = _payments;
+      var staff = _staff;
+      var assets = _assets;
+      var technicianReport = _technicianReport;
       if (role == SerfixRole.admin || role == SerfixRole.manager) {
-        _technicians = await ApiService.getTechnicians();
-        _parts = await ApiService.getParts();
-        _warranties = await ApiService.getWarranties();
-        _payments = await ApiService.getPayments();
+        technicians = await ApiService.getTechnicians();
+        parts = await ApiService.getParts();
+        warranties = await ApiService.getWarranties();
+        payments = await ApiService.getPayments();
         if (role == SerfixRole.admin) {
-          _staff = await ApiService.getStaff();
+          staff = await ApiService.getStaff();
         }
+        technicianReport = await ApiService.getTechnicianReport();
       } else if (role == SerfixRole.technician) {
-        _parts = await ApiService.getParts();
+        parts = await ApiService.getParts();
       } else {
-        _warranties = await ApiService.getWarranties();
-        _assets = await ApiService.getAssets();
+        warranties = await ApiService.getWarranties();
+        assets = await ApiService.getAssets();
       }
-      if (role == SerfixRole.admin || role == SerfixRole.manager) {
-        _technicianReport = await ApiService.getTechnicianReport();
-      }
+      // Terapkan sekaligus agar UI tidak menampilkan data setengah diperbarui.
+      _categories = categories;
+      _requests = requests;
+      _summary = summary;
+      _notifications = notifications;
+      _technicians = technicians;
+      _parts = parts;
+      _warranties = warranties;
+      _payments = payments;
+      _staff = staff;
+      _assets = assets;
+      _technicianReport = technicianReport;
+      _errorMessage = null;
+      _lastSyncedAt = DateTime.now();
+      _applyNotificationState(syncState);
       await SessionService.saveSerfixCache({
         'requests': _requests.map((item) => item.toJson()).toList(),
         'categories': _categories.map((item) => item.toJson()).toList(),
@@ -106,6 +182,8 @@ class SerfixProvider extends ChangeNotifier {
         'technicianReport': _technicianReport,
       });
     } catch (error) {
+      // Refresh di latar belakang yang gagal tidak mengganti data yang tampil.
+      if (silent) rethrow;
       final cached = await SessionService.getSerfixCache();
       if (cached != null) {
         _requests = (cached['requests'] as List? ?? [])
@@ -137,9 +215,137 @@ class SerfixProvider extends ChangeNotifier {
         _errorMessage = error.toString();
       }
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!silent) _isLoading = false;
+      _notify();
     }
+  }
+
+  void _applyNotificationState(Map<String, dynamic>? syncState) {
+    final latestLoaded = _notifications.fold<int>(
+        0, (max, item) => _asInt(item['id']) > max ? _asInt(item['id']) : max);
+    if (latestLoaded > _latestNotificationId) {
+      _latestNotificationId = latestLoaded;
+    }
+    _notificationsPrimed = true;
+    if (syncState != null) {
+      _syncVersion = syncState['version']?.toString();
+      _serverUnreadCount = _asInt(syncState['unread_count']);
+    } else {
+      _serverUnreadCount = null;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Real-time: polling ringan ke endpoint sync selama aplikasi aktif.
+  // ------------------------------------------------------------------
+
+  /// Mulai sinkronisasi berkala (dipanggil setelah login).
+  void startRealtime() {
+    if (_user == null || _user!.isGuest || _disposed) return;
+    _realtimeActive = true;
+    _pollFailures = 0;
+    _scheduleNextPoll(pollInterval);
+  }
+
+  /// Hentikan sementara (aplikasi ke latar belakang).
+  void pauseRealtime() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  /// Lanjutkan dan langsung periksa pembaruan (aplikasi kembali aktif).
+  void resumeRealtime() {
+    if (_realtimeActive) _scheduleNextPoll(Duration.zero);
+  }
+
+  void stopRealtime() {
+    _realtimeActive = false;
+    pauseRealtime();
+  }
+
+  void _scheduleNextPoll(Duration delay) {
+    _pollTimer?.cancel();
+    if (!_realtimeActive || _disposed) return;
+    _pollTimer = Timer(delay, () async {
+      await checkForUpdates();
+      if (!_realtimeActive || _disposed) return;
+      final factor = 1 << _pollFailures.clamp(0, 3);
+      final next = pollInterval * factor;
+      _scheduleNextPoll(next > _maxPollInterval ? _maxPollInterval : next);
+    });
+  }
+
+  /// Satu putaran sinkronisasi. Memuat ulang data hanya bila server
+  /// melaporkan perubahan; notifikasi baru diteruskan ke [incomingNotifications].
+  Future<void> checkForUpdates() async {
+    if (_polling || _isLoading || _user == null || _user!.isGuest) return;
+    _polling = true;
+    try {
+      final state = await ApiService.getSyncState();
+      _pollFailures = 0;
+      var changed = false;
+
+      final latest = _asInt(state['latest_notification_id']);
+      if (latest > _latestNotificationId) {
+        final previous = _latestNotificationId;
+        _notifications = await ApiService.getNotifications();
+        _latestNotificationId = latest;
+        final fresh = _notifications
+            .where((item) => _asInt(item['id']) > previous && isUnread(item))
+            .toList();
+        if (_notificationsPrimed && fresh.isNotEmpty && !_incoming.isClosed) {
+          _incoming.add(fresh);
+        }
+        _notificationsPrimed = true;
+        changed = true;
+      }
+
+      final unread = _asInt(state['unread_count']);
+      if (unread != _serverUnreadCount) {
+        _serverUnreadCount = unread;
+        changed = true;
+      }
+
+      final version = state['version']?.toString();
+      final recovering = _errorMessage != null;
+      if (recovering || (_syncVersion != null && version != _syncVersion)) {
+        await refresh(silent: true);
+        changed = true;
+      }
+      _syncVersion = version;
+      _lastSyncedAt = DateTime.now();
+      if (changed) _notify();
+    } on ApiException catch (error) {
+      if (error.statusCode == 401) {
+        stopRealtime(); // sesi berakhir; tidak perlu terus mencoba
+      } else {
+        _pollFailures++;
+      }
+    } catch (_) {
+      _pollFailures++;
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _refreshPushRegistration() async {
+    final token = await SessionService.getPushToken();
+    if (token == null) return;
+    try {
+      await ApiService.registerPushDevice(token, defaultTargetPlatform.name);
+    } catch (_) {}
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stopRealtime();
+    _incoming.close();
+    super.dispose();
   }
 
   Future<void> createRequest({
@@ -272,9 +478,34 @@ class SerfixProvider extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> readNotifications() async {
-    await ApiService.readNotifications();
-    await refresh();
+  /// Tandai semua (atau satu, bila [id] diisi) notifikasi sebagai dibaca.
+  /// Tampilan diperbarui lebih dulu agar badge langsung berubah.
+  Future<void> readNotifications({int? id}) async {
+    final before = _notifications;
+    final unreadBefore = _serverUnreadCount;
+    final wasUnread = before.any(
+        (item) => (id == null || _asInt(item['id']) == id) && isUnread(item));
+    if (!wasUnread) return;
+    _notifications = [
+      for (final item in _notifications)
+        if (id == null || _asInt(item['id']) == id)
+          {...item, 'is_read': 1}
+        else
+          item,
+    ];
+    if (_serverUnreadCount != null) {
+      _serverUnreadCount =
+          id == null ? 0 : (_serverUnreadCount! - 1).clamp(0, 1 << 30);
+    }
+    _notify();
+    try {
+      await ApiService.readNotifications(id: id);
+    } catch (_) {
+      _notifications = before;
+      _serverUnreadCount = unreadBefore;
+      _notify();
+      rethrow;
+    }
   }
 
   Future<List<Map<String, dynamic>>> getMessages(int requestId) =>
@@ -355,8 +586,12 @@ class SerfixProvider extends ChangeNotifier {
           int requestId, String provider) =>
       ApiService.createGatewayPayment(requestId, provider);
 
-  Future<void> registerPushDevice(String token, String platform) =>
-      ApiService.registerPushDevice(token, platform);
+  Future<void> registerPushDevice(String token, String platform) async {
+    final previous = await SessionService.getPushToken();
+    await ApiService.registerPushDevice(token, platform,
+        previousToken: previous);
+    await SessionService.savePushToken(token);
+  }
 
   Future<List<Map<String, dynamic>>> getAssets() => ApiService.getAssets();
 

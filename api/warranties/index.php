@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['customer', 'admin', 'manager']);
@@ -44,7 +45,7 @@ if ($action === 'claim' && $user['role'] === 'customer') {
     $db->beginTransaction();
     try {
         $stmt = $db->prepare(
-            'SELECT w.id, w.ends_at, w.status FROM warranties w
+            'SELECT w.id, w.ends_at, w.status, w.service_request_id FROM warranties w
              JOIN service_requests sr ON sr.id = w.service_request_id
              WHERE w.id = :id AND sr.customer_id = :customer_id FOR UPDATE'
         );
@@ -64,11 +65,15 @@ if ($action === 'claim' && $user['role'] === 'customer') {
             ':customer_id' => $user['id'],
             ':description' => $description,
         ]);
+        $claimId = (int)$db->lastInsertId();
         $db->prepare('UPDATE warranties SET status = "claimed" WHERE id = :id')
             ->execute([':id' => $warrantyId]);
+        notifyUsers($db, staffUserIds($db), (int)$warranty['service_request_id'], 'Klaim garansi baru',
+            sprintf('Klaim garansi untuk servis #%d menunggu keputusan.', (int)$warranty['service_request_id']),
+            'warranty');
         $db->commit();
         sendResponse('success', 'Klaim garansi dikirim untuk ditinjau admin.', [
-            'id' => (int)$db->lastInsertId(),
+            'id' => $claimId,
             'status' => 'pending',
         ], 201);
     } catch (Throwable $exception) {
@@ -91,7 +96,9 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
     $db->beginTransaction();
     try {
         $claim = $db->prepare(
-            'SELECT id, warranty_id, status FROM warranty_claims WHERE id = :id FOR UPDATE'
+            'SELECT wc.id, wc.warranty_id, wc.status, wc.customer_id, w.service_request_id
+             FROM warranty_claims wc JOIN warranties w ON w.id = wc.warranty_id
+             WHERE wc.id = :id FOR UPDATE'
         );
         $claim->execute([':id' => $claimId]);
         $row = $claim->fetch(PDO::FETCH_ASSOC);
@@ -112,6 +119,12 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
             $db->prepare('UPDATE warranties SET status = "active" WHERE id = :id')
                 ->execute([':id' => $row['warranty_id']]);
         }
+        notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'],
+            $decision === 'approved' ? 'Klaim garansi disetujui' : 'Klaim garansi ditolak',
+            $decision === 'approved'
+                ? 'Klaim garansi Anda disetujui. Tim kami akan menghubungi Anda.'
+                : 'Klaim garansi Anda ditolak.' . ($notes !== '' ? ' Catatan: ' . $notes : ''),
+            'warranty');
         $db->commit();
         sendResponse('success', 'Keputusan klaim garansi disimpan.', null);
     } catch (Throwable $exception) {

@@ -90,6 +90,13 @@ class AuthProvider extends ChangeNotifier {
     final token = _currentUser?.token;
     var logoutError = false;
     if (token != null && token.isNotEmpty) {
+      final pushToken = await SessionService.getPushToken();
+      if (pushToken != null) {
+        try {
+          // Perangkat ini berhenti menerima push untuk akun yang keluar.
+          await ApiService.unregisterPushDevice(pushToken);
+        } catch (_) {}
+      }
       try {
         await ApiService.logout(token);
       } catch (e) {

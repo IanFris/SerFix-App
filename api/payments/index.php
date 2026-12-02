@@ -5,6 +5,7 @@ require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
 require_once __DIR__ . '/../helpers/rate_limit.php';
+require_once __DIR__ . '/../helpers/notifications.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['customer', 'admin', 'manager']);
@@ -96,6 +97,9 @@ if ($action === 'create' && $user['role'] === 'customer') {
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
              VALUES (:request_id, :actor_id, "payment_pending", "Pembayaran dicatat dan menunggu verifikasi admin.")'
         )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+        notifyUsers($db, staffUserIds($db), $requestId, 'Pembayaran menunggu verifikasi',
+            sprintf('Pembayaran servis #%d sebesar Rp%s perlu diverifikasi.',
+                $requestId, number_format((float)$amount, 0, ',', '.')), 'payment');
         $db->commit();
         sendResponse('success', 'Pembayaran dicatat dan menunggu verifikasi admin.', [
             'id' => $paymentId,
@@ -248,7 +252,8 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
         }
         $db->beginTransaction();
         try {
-            $payment = $db->prepare('SELECT id, amount, status FROM payments WHERE id=:id FOR UPDATE');
+            $payment = $db->prepare('SELECT id, amount, status, customer_id, service_request_id
+                                     FROM payments WHERE id=:id FOR UPDATE');
             $payment->execute([':id' => $paymentId]);
             $row = $payment->fetch(PDO::FETCH_ASSOC);
             if (!$row || $row['status'] !== 'paid' || $amount > (float)$row['amount']) {
@@ -261,6 +266,8 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
                           ':reference' => $reference, ':processor' => $user['id']]);
             $db->prepare('UPDATE payments SET status="refunded" WHERE id=:id')
                ->execute([':id' => $paymentId]);
+            notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'], 'Refund diproses',
+                sprintf('Refund Rp%s sedang diproses.', number_format((float)$amount, 0, ',', '.')), 'payment');
             $db->commit();
             sendResponse('success', 'Refund dicatat untuk diproses.', null, 201);
         } catch (Throwable $exception) {
@@ -271,7 +278,7 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
     $db->beginTransaction();
     try {
         $payment = $db->prepare(
-            'SELECT id, service_request_id, status FROM payments WHERE id = :id FOR UPDATE'
+            'SELECT id, service_request_id, customer_id, status FROM payments WHERE id = :id FOR UPDATE'
         );
         $payment->execute([':id' => $paymentId]);
         $row = $payment->fetch(PDO::FETCH_ASSOC);
@@ -300,6 +307,12 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
                 ? 'Admin memverifikasi pembayaran.'
                 : 'Admin menolak pembayaran; pelanggan dapat mengirim ulang bukti.',
         ]);
+        notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'],
+            $decision === 'paid' ? 'Pembayaran diterima' : 'Pembayaran ditolak',
+            $decision === 'paid'
+                ? 'Pembayaran Anda telah diverifikasi. Terima kasih!'
+                : 'Pembayaran belum dapat diverifikasi. Silakan kirim ulang bukti pembayaran.',
+            'payment');
         $db->commit();
         sendResponse('success', 'Status pembayaran diperbarui.', null);
     } catch (Throwable $exception) {

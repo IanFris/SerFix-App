@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -27,16 +28,98 @@ class SerfixMainScreen extends StatefulWidget {
   State<SerfixMainScreen> createState() => _SerfixMainScreenState();
 }
 
-class _SerfixMainScreenState extends State<SerfixMainScreen> {
+class _SerfixMainScreenState extends State<SerfixMainScreen>
+    with WidgetsBindingObserver {
   int _tab = 0;
+  StreamSubscription<List<Map<String, dynamic>>>? _incomingSubscription;
+  late final SerfixProvider _serfix;
 
   @override
   void initState() {
     super.initState();
+    _serfix = context.read<SerfixProvider>();
+    WidgetsBinding.instance.addObserver(this);
+    _incomingSubscription =
+        _serfix.incomingNotifications.listen(_showIncomingNotifications);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final user = context.read<AuthProvider>().currentUser;
-      if (user != null) context.read<SerfixProvider>().load(user);
+      if (user != null) _serfix.load(user);
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Polling hanya berjalan saat aplikasi terlihat, untuk menghemat baterai
+    // dan kuota; saat kembali aktif data langsung diperiksa.
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _serfix.resumeRealtime();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _serfix.pauseRealtime();
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _incomingSubscription?.cancel();
+    _serfix.stopRealtime();
+    super.dispose();
+  }
+
+  void _showIncomingNotifications(List<Map<String, dynamic>> items) {
+    if (!mounted || items.isEmpty) return;
+    final latest = items.first;
+    final title = items.length == 1
+        ? latest['title']?.toString() ?? 'Notifikasi baru'
+        : '${items.length} notifikasi baru';
+    final body = items.length == 1
+        ? latest['message']?.toString() ?? ''
+        : latest['title']?.toString() ?? '';
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+        content: Semantics(
+          liveRegion: true,
+          child: Row(
+            children: [
+              Icon(_notificationIcon(latest['type']?.toString()),
+                  color: Colors.white),
+              const SizedBox(width: AppSpacing.x2),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (body.isNotEmpty)
+                      Text(body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        action: SnackBarAction(
+          label: 'Lihat',
+          onPressed: () {
+            if (items.length == 1) {
+              _openNotificationTarget(latest);
+            } else {
+              _openNotifications(context);
+            }
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -63,18 +146,30 @@ class _SerfixMainScreenState extends State<SerfixMainScreen> {
         actions: [
           if (!auth.isGuest)
             IconButton(
-              tooltip: 'Notifikasi',
+              tooltip: provider.unreadCount > 0
+                  ? 'Notifikasi (${provider.unreadCount} belum dibaca)'
+                  : 'Notifikasi',
               constraints: const BoxConstraints(
                 minWidth: AppSpacing.tapTarget,
                 minHeight: AppSpacing.tapTarget,
               ),
               onPressed: () => _openNotifications(context),
-              icon: Badge(
-                isLabelVisible: provider.notifications.any(
-                    (item) => item['is_read'] == 0 || item['is_read'] == false),
-                child: const Icon(
-                  Icons.notifications_none_outlined,
-                  color: AppColors.neutral700,
+              icon: Semantics(
+                label: provider.unreadCount > 0
+                    ? '${provider.unreadCount} notifikasi belum dibaca'
+                    : 'Tidak ada notifikasi baru',
+                excludeSemantics: true,
+                child: Badge(
+                  isLabelVisible: provider.unreadCount > 0,
+                  label: Text(provider.unreadCount > 9
+                      ? '9+'
+                      : '${provider.unreadCount}'),
+                  child: Icon(
+                    provider.unreadCount > 0
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_none_outlined,
+                    color: AppColors.neutral700,
+                  ),
                 ),
               ),
             ),
@@ -206,60 +301,163 @@ class _SerfixMainScreenState extends State<SerfixMainScreen> {
   }
 
   Future<void> _openNotifications(BuildContext context) async {
-    final provider = context.read<SerfixProvider>();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.x4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text('Notifikasi',
-                          style: TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800)),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        await provider.readNotifications();
-                        setSheetState(() {});
-                      },
-                      child: const Text('Tandai dibaca'),
-                    ),
-                  ],
-                ),
-                if (provider.notifications.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: AppSpacing.x6,
-                    ),
-                    child: Center(child: Text('Belum ada notifikasi.')),
-                  )
-                else
-                  ...provider.notifications.take(20).map((item) => ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          item['is_read'] == 1
-                              ? Icons.notifications_none
-                              : Icons.notifications_active_outlined,
-                          color: AppColors.primary,
+      useSafeArea: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        minChildSize: 0.35,
+        maxChildSize: 0.95,
+        builder: (_, scrollController) => Consumer<SerfixProvider>(
+          // Consumer membuat daftar ikut diperbarui saat polling menemukan
+          // notifikasi baru selama sheet terbuka.
+          builder: (_, provider, __) {
+            final items = provider.notifications.take(50).toList();
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          provider.unreadCount > 0
+                              ? 'Notifikasi (${provider.unreadCount} baru)'
+                              : 'Notifikasi',
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w800),
                         ),
-                        title: Text(item['title']?.toString() ?? ''),
-                        subtitle: Text(item['message']?.toString() ?? ''),
-                      )),
-              ],
-            ),
-          ),
+                      ),
+                      TextButton(
+                        onPressed: provider.unreadCount == 0
+                            ? null
+                            : () async {
+                                try {
+                                  await provider.readNotifications();
+                                } catch (error) {
+                                  if (sheetContext.mounted) {
+                                    _message(sheetContext, error.toString(),
+                                        error: true);
+                                  }
+                                }
+                              },
+                        child: const Text('Tandai semua dibaca'),
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Center(child: Text('Belum ada notifikasi.'))
+                        : ListView.separated(
+                            controller: scrollController,
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
+                            itemBuilder: (_, index) {
+                              final item = items[index];
+                              final unread = SerfixProvider.isUnread(item);
+                              return ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(
+                                  _notificationIcon(item['type']?.toString()),
+                                  color: unread
+                                      ? AppColors.primary
+                                      : AppColors.neutral500,
+                                ),
+                                title: Text(
+                                  item['title']?.toString() ?? '',
+                                  style: TextStyle(
+                                    fontWeight: unread
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(item['message']?.toString() ?? ''),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _relativeTime(
+                                          item['created_at']?.toString()),
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall,
+                                    ),
+                                  ],
+                                ),
+                                trailing: unread
+                                    ? Semantics(
+                                        label: 'Belum dibaca',
+                                        child: Container(
+                                          width: 10,
+                                          height: 10,
+                                          decoration: const BoxDecoration(
+                                            color: AppColors.primary,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () {
+                                  Navigator.of(sheetContext).pop();
+                                  _openNotificationTarget(item);
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
+
+  /// Tandai notifikasi dibaca lalu buka tab yang relevan.
+  void _openNotificationTarget(Map<String, dynamic> item) {
+    final id = int.tryParse('${item['id']}');
+    if (id != null) {
+      _serfix.readNotifications(id: id).catchError((Object _) {});
+    }
+    final targetTab = switch (item['type']?.toString()) {
+      'message' => 2,
+      'warranty' => 3,
+      'general' => null,
+      _ => item['service_request_id'] == null ? null : 1,
+    };
+    if (targetTab != null && mounted) setState(() => _tab = targetTab);
+  }
+}
+
+IconData _notificationIcon(String? type) => switch (type) {
+      'message' => Icons.chat_bubble_outline,
+      'payment' => Icons.payments_outlined,
+      'estimate' => Icons.request_quote_outlined,
+      'warranty' => Icons.verified_user_outlined,
+      'schedule' => Icons.event_outlined,
+      'cancellation' => Icons.cancel_outlined,
+      'request' => Icons.handyman_outlined,
+      _ => Icons.notifications_none,
+    };
+
+String _relativeTime(String? value) {
+  final time = value == null ? null : DateTime.tryParse(value);
+  if (time == null) return '';
+  final diff = DateTime.now().difference(time);
+  if (diff.inMinutes < 1) return 'Baru saja';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+  if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+  if (diff.inDays < 7) return '${diff.inDays} hari lalu';
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(time.day)}/${two(time.month)}/${time.year} '
+      '${two(time.hour)}:${two(time.minute)}';
 }
 
 class _Dashboard extends StatelessWidget {
@@ -1015,14 +1213,19 @@ class _ChatScreenState extends State<_ChatScreen> {
   bool _loading = true;
   String? _loadError;
   bool _sending = false;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Pesan baru dari lawan bicara muncul otomatis selama layar chat terbuka.
+    _refreshTimer = Timer.periodic(
+        const Duration(seconds: 5), (_) => _load(background: true));
   }
 
-  Future<void> _load({bool showLoading = false}) async {
+  Future<void> _load({bool showLoading = false, bool background = false}) async {
+    if (background && (_loading || _sending)) return;
     if (showLoading && mounted) {
       setState(() {
         _loading = true;
@@ -1032,16 +1235,26 @@ class _ChatScreenState extends State<_ChatScreen> {
     try {
       final messages =
           await context.read<SerfixProvider>().getMessages(widget.request.id);
-      if (mounted) setState(() => _messages = messages);
+      if (!mounted) return;
+      final unchanged = messages.length == _messages.length &&
+          (messages.isEmpty ||
+              '${messages.last['id']}' == '${_messages.last['id']}');
+      if (!unchanged || _loadError != null) {
+        setState(() {
+          _messages = messages;
+          _loadError = null;
+        });
+      }
     } catch (_) {
-      if (mounted) {
+      // Kegagalan refresh latar belakang tidak menimpa percakapan yang tampil.
+      if (mounted && !background) {
         setState(() {
           _loadError =
               'Pesan belum dapat dimuat. Periksa koneksi lalu coba lagi.';
         });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && _loading) setState(() => _loading = false);
     }
   }
 
@@ -1062,6 +1275,7 @@ class _ChatScreenState extends State<_ChatScreen> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _messageController.dispose();
     super.dispose();
   }
