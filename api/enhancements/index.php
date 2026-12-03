@@ -49,7 +49,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $events = $db->prepare("SELECT COALESCE(MAX(e.id), 0) FROM service_request_events e
                                 JOIN service_requests sr ON sr.id = e.service_request_id WHERE $scope");
         $events->execute($scopeParams);
-        $parts = [$requests->fetch(PDO::FETCH_ASSOC), (int)$events->fetchColumn()];
+        // Perjalanan teknisi tidak mengubah service_requests.updated_at,
+        // jadi ikut dihitung agar status "Dalam Perjalanan" segera tampil.
+        $tracking = $db->prepare("SELECT COALESCE(MAX(t.updated_at), '') FROM service_tracking t
+                                  JOIN service_requests sr ON sr.id = t.service_request_id WHERE $scope");
+        $tracking->execute($scopeParams);
+        $parts = [$requests->fetch(PDO::FETCH_ASSOC), (int)$events->fetchColumn(),
+                  (string)$tracking->fetchColumn()];
         if ($user['role'] === 'customer') {
             $payments = $db->prepare('SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(status = "paid"), 0)
                                       FROM payments WHERE customer_id = :customer_id');

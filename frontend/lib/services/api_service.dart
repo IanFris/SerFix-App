@@ -207,7 +207,8 @@ class ApiService {
   static Future<List<Map<String, dynamic>>> getPayments() async =>
       _mapList(await _getData(ApiConstants.payments));
 
-  static Future<void> createServiceRequest({
+  /// Membuat pesanan dan mengembalikan ID-nya (null bila server tidak mengirim).
+  static Future<int?> createServiceRequest({
     required int categoryId,
     required String deviceName,
     required String issue,
@@ -215,7 +216,7 @@ class ApiService {
     required String area,
     required DateTime scheduledAt,
   }) async {
-    await _postData(ApiConstants.serviceRequests, {
+    final data = await _postData(ApiConstants.serviceRequests, {
       'action': 'create',
       'category_id': categoryId,
       'device_name': deviceName,
@@ -224,6 +225,7 @@ class ApiService {
       'service_area': area,
       'requested_at': scheduledAt.toIso8601String(),
     });
+    return data is Map ? int.tryParse('${data['id']}') : null;
   }
 
   static Future<void> assignServiceRequest({

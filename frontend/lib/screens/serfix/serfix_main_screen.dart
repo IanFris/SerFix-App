@@ -18,6 +18,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/user.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/serfix_provider.dart';
+import '../../widgets/order_status.dart';
 import '../../widgets/serfix_components.dart';
 import '../settings/settings_screen.dart';
 
@@ -652,9 +653,18 @@ class _Dashboard extends StatelessWidget {
               ],
             ),
             if (recentRequests.isEmpty)
-              const SerfixEmptyState(
+              SerfixEmptyState(
                 title: 'Belum ada servis',
-                message: 'Pengajuan servis akan muncul di sini setelah dibuat.',
+                message: role == SerfixRole.customer && !isGuest
+                    ? 'Belum ada pesanan. Pilih layanan di atas untuk melihat '
+                        'estimasi biaya dan jadwal.'
+                    : 'Pengajuan servis akan muncul di sini setelah dibuat.',
+                actionLabel: role == SerfixRole.customer && !isGuest
+                    ? 'Pesan layanan'
+                    : null,
+                onAction: role == SerfixRole.customer && !isGuest
+                    ? () => _showRequestForm(context)
+                    : null,
               )
             else
               ...recentRequests.take(3).map((request) => Padding(
@@ -755,10 +765,8 @@ class _ActiveServiceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = _statusColor(
-      request.status,
-      isDark: theme.brightness == Brightness.dark,
-    );
+    final status =
+        orderStatusOf(request, viewer: context.watch<SerfixProvider>().role);
     return Material(
       color: theme.colorScheme.surface,
       borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -815,13 +823,12 @@ class _ActiveServiceCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SerfixStatusBadge(
-                    label: request.status.label,
-                    color: color,
-                  ),
+                  Flexible(child: OrderStatusBadge(status: status)),
                 ],
               ),
               const SizedBox(height: AppSpacing.x3),
+              Text(status.description, style: theme.textTheme.bodySmall),
+              const SizedBox(height: AppSpacing.x2),
               Row(
                 children: [
                   Icon(
@@ -856,83 +863,6 @@ class _ActiveServiceCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ServiceTrackingStepper extends StatelessWidget {
-  const _ServiceTrackingStepper({required this.activeStep});
-
-  final int activeStep;
-
-  @override
-  Widget build(BuildContext context) {
-    const labels = ['Diterima', 'Dikerjakan', 'Selesai'];
-    const icons = [
-      Icons.assignment_turned_in_outlined,
-      Icons.handyman_outlined,
-      Icons.task_alt_outlined,
-    ];
-    final theme = Theme.of(context);
-    final activeColor = theme.colorScheme.primary;
-    final inactiveColor = theme.brightness == Brightness.light
-        ? AppColors.neutral400
-        : AppColors.neutral500;
-
-    return Row(
-      children: [
-        for (var index = 0; index < labels.length; index++) ...[
-          Expanded(
-            child: Column(
-              children: [
-                Container(
-                  width: AppSpacing.serviceIconBox,
-                  height: AppSpacing.serviceIconBox,
-                  decoration: BoxDecoration(
-                    color: index <= activeStep
-                        ? activeColor.withValues(alpha: 0.12)
-                        : theme.colorScheme.surfaceContainerHighest,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    index < activeStep ? Icons.check_rounded : icons[index],
-                    size: AppSpacing.iconMedium,
-                    color: index <= activeStep ? activeColor : inactiveColor,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.x1),
-                Text(
-                  labels[index],
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: index <= activeStep
-                        ? theme.colorScheme.onSurface
-                        : inactiveColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (index < labels.length - 1)
-            Expanded(
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: AppSpacing.serviceIconBox,
-                    child: Center(
-                      child: Container(
-                        height: AppSpacing.stepperLineThickness,
-                        color: index < activeStep ? activeColor : inactiveColor,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.x1),
-                  const SizedBox(height: AppSpacing.iconMedium),
-                ],
-              ),
-            ),
-        ],
-      ],
     );
   }
 }
@@ -1046,14 +976,16 @@ class _SummaryGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <(String, String, IconData)>[
-      ('Menunggu', '${summary['requested'] ?? 0}', Icons.inbox_outlined),
+      ('Menunggu Konfirmasi', '${summary['requested'] ?? 0}',
+          Icons.hourglass_top_rounded),
       (
-        'Terjadwal',
+        'Teknisi Ditugaskan',
         '${summary['assigned'] ?? 0}',
         Icons.event_available_outlined
       ),
-      ('Dikerjakan', '${summary['in_progress'] ?? 0}', Icons.handyman_outlined),
-      ('Selesai', '${summary['completed'] ?? 0}', Icons.task_alt),
+      ('Sedang Dikerjakan', '${summary['in_progress'] ?? 0}',
+          Icons.handyman_outlined),
+      ('Selesai', '${summary['completed'] ?? 0}', Icons.task_alt_rounded),
     ];
     if (role == SerfixRole.admin || role == SerfixRole.manager) {
       items
@@ -1162,7 +1094,7 @@ class _MessageList extends StatelessWidget {
                               ),
                               const SizedBox(height: AppSpacing.x1),
                               Text(
-                                '${request.service} · ${request.status.label}',
+                                '${request.service} · ${orderStatusOf(request, viewer: context.read<SerfixProvider>().role).label}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall,
@@ -1599,23 +1531,34 @@ class _RequestListState extends State<_RequestList> {
           request.device.toLowerCase().contains(query) ||
           request.customerName.toLowerCase().contains(query) ||
           request.id.toString().contains(query);
-      final matchesStatus = _status.isEmpty || (request.status.name == _status);
+      final matchesStatus =
+          _status.isEmpty || orderStatusFilterKey(request) == _status;
       return matchesSearch && matchesStatus;
     }).toList();
     return RefreshIndicator(
       onRefresh: provider.refresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+        // Ruang bawah ekstra agar tombol pada kartu terakhir tidak tertutup
+        // tombol "Ajukan servis" (FAB).
+        padding: EdgeInsets.fromLTRB(
+            18, 16, 18, provider.role == SerfixRole.customer ? 104 : 24),
         children: [
-          Text('Pengajuan dan work order',
+          Text(
+              provider.role == SerfixRole.customer
+                  ? 'Pesanan Saya'
+                  : 'Pengajuan servis',
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
-          const Text('Jadwal, penugasan teknisi, biaya, dan progres servis.'),
+          Text(provider.role == SerfixRole.customer
+              ? 'Pantau status, jadwal, dan biaya servis Anda.'
+              : 'Jadwal, penugasan teknisi, biaya, dan progres servis.'),
           const SizedBox(height: 14),
           TextField(
-            decoration: const InputDecoration(
-              labelText: 'Cari layanan atau pelanggan',
-              prefixIcon: Icon(Icons.search),
+            decoration: InputDecoration(
+              labelText: provider.role == SerfixRole.customer
+                  ? 'Cari layanan atau nomor pesanan'
+                  : 'Cari layanan atau pelanggan',
+              prefixIcon: const Icon(Icons.search),
             ),
             onChanged: (value) => setState(() => _search = value),
           ),
@@ -1623,17 +1566,10 @@ class _RequestListState extends State<_RequestList> {
           DropdownButtonFormField<String>(
             initialValue: _status.isEmpty ? null : _status,
             decoration: const InputDecoration(labelText: 'Filter status'),
-            items: const [
-              DropdownMenuItem(value: '', child: Text('Semua status')),
-              DropdownMenuItem(value: 'requested', child: Text('Diajukan')),
-              DropdownMenuItem(value: 'assigned', child: Text('Ditugaskan')),
-              DropdownMenuItem(
-                  value: 'inProgress', child: Text('Sedang dikerjakan')),
-              DropdownMenuItem(
-                  value: 'waitingApproval',
-                  child: Text('Menunggu persetujuan')),
-              DropdownMenuItem(value: 'completed', child: Text('Selesai')),
-              DropdownMenuItem(value: 'cancelled', child: Text('Dibatalkan')),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Semua status')),
+              for (final entry in orderStatusFilters.entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
             ],
             onChanged: (value) => setState(() => _status = value ?? ''),
           ),
@@ -1644,11 +1580,20 @@ class _RequestListState extends State<_RequestList> {
                   ? 'Belum ada pengajuan'
                   : 'Tidak ada yang cocok',
               message: provider.requests.isEmpty
-                  ? 'Pengajuan servis akan tampil di sini setelah dibuat.'
+                  ? (provider.role == SerfixRole.customer
+                      ? 'Pilih layanan, lihat estimasi biaya, lalu atur jadwal '
+                          'kedatangan teknisi.'
+                      : 'Pengajuan servis akan tampil di sini setelah dibuat.')
                   : 'Ubah pencarian atau status untuk melihat pengajuan lain.',
-              actionLabel: provider.requests.isEmpty ? null : 'Hapus filter',
+              actionLabel: provider.requests.isEmpty
+                  ? (provider.role == SerfixRole.customer
+                      ? 'Pesan layanan'
+                      : null)
+                  : 'Hapus filter',
               onAction: provider.requests.isEmpty
-                  ? null
+                  ? (provider.role == SerfixRole.customer
+                      ? () => _showRequestForm(context)
+                      : null)
                   : () => setState(() {
                         _search = '';
                         _status = '';
@@ -1676,6 +1621,7 @@ class _RequestCard extends StatelessWidget {
     final provider = context.watch<SerfixProvider>();
     final role = provider.role;
     final schedule = _dateTime(request.scheduledAt);
+    final status = orderStatusOf(request, viewer: role);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.x4),
@@ -1708,8 +1654,45 @@ class _RequestCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                _StatusBadge(status: request.status),
               ],
+            ),
+            const SizedBox(height: AppSpacing.x3),
+            OrderStatusBadge(status: status),
+            const SizedBox(height: AppSpacing.x2),
+            // Penjelasan status + langkah berikutnya, ditonjolkan bila
+            // pembaca perlu bertindak (mis. menyetujui biaya).
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.x3),
+              decoration: BoxDecoration(
+                color: orderToneColor(status.tone, Theme.of(context).brightness)
+                    .withValues(alpha: status.needsAction ? 0.10 : 0.05),
+                borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    status.needsAction
+                        ? Icons.error_outline_rounded
+                        : Icons.info_outline_rounded,
+                    size: AppSpacing.iconSmall,
+                    color: orderToneColor(
+                        status.tone, Theme.of(context).brightness),
+                  ),
+                  const SizedBox(width: AppSpacing.x2),
+                  Expanded(
+                    child: Text(
+                      status.needsAction
+                          ? 'Perlu tindakan Anda: ${status.description}'
+                          : status.description,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const Divider(height: AppSpacing.x6),
             _DetailRow(icon: Icons.schedule_outlined, text: schedule),
@@ -1820,7 +1803,7 @@ class _RequestCard extends StatelessWidget {
         actions.add(OutlinedButton.icon(
           onPressed: () => _showTracking(context, provider, request),
           icon: const Icon(Icons.location_on_outlined, size: 17),
-          label: const Text('Tracking'),
+          label: const Text('Lacak'),
         ));
       }
       if ((request.status == ServiceRequestStatus.assigned ||
@@ -2082,13 +2065,9 @@ class _RequestCard extends StatelessWidget {
     try {
       final tracking = await provider.getTracking(request.id);
       if (!context.mounted) return;
-      final activeStep = switch (request.status) {
-        ServiceRequestStatus.completed => 2,
-        ServiceRequestStatus.inProgress ||
-        ServiceRequestStatus.waitingApproval =>
-          1,
-        _ => 0,
-      };
+      final status = orderStatusOf(request, viewer: provider.role);
+      final eta = int.tryParse('${tracking?['eta_minutes']}');
+      final heading = tracking?['status'] == 'heading';
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -2105,36 +2084,41 @@ class _RequestCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Progres servis',
-                    style: Theme.of(sheetContext).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: AppSpacing.x4),
-                  _ServiceTrackingStepper(activeStep: activeStep),
-                  const SizedBox(height: AppSpacing.x4),
                   Row(
                     children: [
-                      SerfixStatusBadge(
-                        label: request.status.label,
-                        color: _statusColor(
-                          request.status,
-                          isDark: Theme.of(sheetContext).brightness ==
-                              Brightness.dark,
+                      Expanded(
+                        child: Text(
+                          'Lacak pesanan #${request.id}',
+                          style: Theme.of(sheetContext).textTheme.titleLarge,
                         ),
                       ),
-                      const Spacer(),
-                      Icon(
-                        Icons.schedule_outlined,
-                        size: AppSpacing.iconSmall,
-                        color: Theme.of(sheetContext).colorScheme.primary,
-                      ),
-                      const SizedBox(width: AppSpacing.x1),
-                      Text(
-                        'ETA ${tracking?['eta_minutes'] ?? '-'} menit',
-                        style: Theme.of(sheetContext).textTheme.labelLarge,
-                      ),
+                      if (heading && eta != null && eta > 0)
+                        Semantics(
+                          label: 'Perkiraan tiba $eta menit lagi',
+                          excludeSemantics: true,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.schedule_outlined,
+                                size: AppSpacing.iconSmall,
+                                color:
+                                    Theme.of(sheetContext).colorScheme.primary,
+                              ),
+                              const SizedBox(width: AppSpacing.x1),
+                              Text(
+                                'Tiba ± $eta menit',
+                                style: Theme.of(sheetContext)
+                                    .textTheme
+                                    .labelLarge,
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
+                  const SizedBox(height: AppSpacing.x4),
+                  OrderTimeline(status: status),
                   if (tracking?['note']?.toString().isNotEmpty == true) ...[
                     const SizedBox(height: AppSpacing.x3),
                     Text(
@@ -2328,19 +2312,59 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
   final _address = TextEditingController();
   final _area = TextEditingController();
   int? _categoryId;
-  late DateTime _scheduledAt;
+  late DateTime _selectedDate;
+  TimeOfDay? _selectedTime;
   bool _saving = false;
+  bool _scheduleMissing = false;
   XFile? _photo;
   Uint8List? _photoBytes;
+  List<Map<String, dynamic>> _areas = [];
+  List<Map<String, dynamic>> _addresses = [];
+
+  static const _dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+  static const _fullDayNames = [
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+    'Minggu'
+  ];
+  static const _monthNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', //
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  ];
 
   @override
   void initState() {
     super.initState();
-    final tomorrow = DateTime.now().add(const Duration(days: 1));
-    _scheduledAt = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 9);
+    final now = DateTime.now();
+    _selectedDate = DateTime(now.year, now.month, now.day)
+        .add(const Duration(days: 1));
     final categories = context.read<SerfixProvider>().categories;
     _categoryId = widget.initialCategoryId ??
         (categories.isEmpty ? null : categories.first.id);
+    _loadOptions();
+  }
+
+  /// Area layanan dan alamat tersimpan bersifat pelengkap: bila gagal dimuat,
+  /// form tetap bisa diisi manual.
+  Future<void> _loadOptions() async {
+    final provider = context.read<SerfixProvider>();
+    try {
+      final areas = await provider.getServiceAreas();
+      if (mounted) setState(() => _areas = areas);
+    } catch (_) {}
+    try {
+      final addresses = await provider.getAddresses();
+      if (!mounted) return;
+      setState(() => _addresses = addresses);
+      final preferred = addresses.where((a) => '${a['is_default']}' == '1');
+      if (preferred.isNotEmpty && _address.text.isEmpty) {
+        _useAddress(preferred.first);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -2352,129 +2376,448 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     super.dispose();
   }
 
+  ServiceCategory? _selectedCategory(List<ServiceCategory> categories) {
+    for (final category in categories) {
+      if (category.id == _categoryId) return category;
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? get _selectedArea {
+    final name = _area.text.trim().toLowerCase();
+    for (final area in _areas) {
+      if ('${area['name']}'.trim().toLowerCase() == name) return area;
+    }
+    return null;
+  }
+
+  bool _isOperatingDay(DateTime date) {
+    final days = _selectedArea?['operating_days']?.toString() ?? '';
+    if (days.trim().isEmpty) return true;
+    return days
+        .split(',')
+        .map((day) => day.trim().toLowerCase())
+        .contains(_fullDayNames[date.weekday - 1].toLowerCase());
+  }
+
+  TimeOfDay _parseTime(Object? value, TimeOfDay fallback) {
+    final parts = '${value ?? ''}'.split(':');
+    final hour = int.tryParse(parts.first);
+    final minute = parts.length > 1 ? int.tryParse(parts[1]) : 0;
+    return hour == null ? fallback : TimeOfDay(hour: hour, minute: minute ?? 0);
+  }
+
+  /// Slot per jam di dalam jam operasional area, menyisakan durasi servis
+  /// sebelum jam tutup. Slot yang sudah lewat (atau < 1 jam lagi) dinonaktifkan.
+  List<(TimeOfDay, bool)> _slots(int durationMinutes) {
+    final open = _parseTime(
+        _selectedArea?['opening_time'], const TimeOfDay(hour: 8, minute: 0));
+    final close = _parseTime(
+        _selectedArea?['closing_time'], const TimeOfDay(hour: 17, minute: 0));
+    final latestStart =
+        close.hour * 60 + close.minute - durationMinutes.clamp(30, 480);
+    final earliest = DateTime.now().add(const Duration(hours: 1));
+    final slots = <(TimeOfDay, bool)>[];
+    for (var minutes = open.hour * 60 + open.minute;
+        minutes <= latestStart;
+        minutes += 60) {
+      final time = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
+      final at = DateTime(_selectedDate.year, _selectedDate.month,
+          _selectedDate.day, time.hour, time.minute);
+      slots.add((time, at.isAfter(earliest)));
+    }
+    return slots;
+  }
+
+  DateTime? get _scheduledAt => _selectedTime == null
+      ? null
+      : DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day,
+          _selectedTime!.hour, _selectedTime!.minute);
+
+  void _useAddress(Map<String, dynamic> address) {
+    _address.text = address['address']?.toString() ?? '';
+    final area = address['area']?.toString() ?? '';
+    if (area.isNotEmpty) _area.text = area;
+    setState(() {});
+  }
+
+  String _hhmm(TimeOfDay time) =>
+      '${time.hour.toString().padLeft(2, '0')}.${time.minute.toString().padLeft(2, '0')}';
+
+  String _duration(int minutes) => minutes < 60
+      ? '$minutes menit'
+      : minutes % 60 == 0
+          ? '${minutes ~/ 60} jam'
+          : '${minutes ~/ 60} jam ${minutes % 60} menit';
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final categories = context.watch<SerfixProvider>().categories;
     if (_categoryId == null && categories.isNotEmpty) {
       _categoryId = categories.first.id;
     }
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-          20, 8, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: AppSpacing.dragHandleWidth,
-                  height: AppSpacing.dragHandleHeight,
-                  decoration: BoxDecoration(
-                    color: AppColors.neutral300,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+    final category = _selectedCategory(categories);
+    final slots = _slots(category?.durationMinutes ?? 120);
+    if (_selectedTime != null &&
+        !slots.any((slot) => slot.$1 == _selectedTime && slot.$2)) {
+      _selectedTime = null;
+    }
+    final today = DateTime.now();
+    final dates = List.generate(
+        14,
+        (index) => DateTime(today.year, today.month, today.day)
+            .add(Duration(days: index)));
+
+    return FractionallySizedBox(
+      heightFactor: 0.94,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            const SizedBox(height: AppSpacing.x2),
+            Container(
+              width: AppSpacing.dragHandleWidth,
+              height: AppSpacing.dragHandleHeight,
+              decoration: BoxDecoration(
+                color: AppColors.neutral300,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  20, AppSpacing.x3, AppSpacing.x2, AppSpacing.x1),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Pesan layanan',
+                        style: theme.textTheme.titleLarge),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(20, 0, 20,
+                    MediaQuery.viewInsetsOf(context).bottom + AppSpacing.x4),
+                children: [
+                  // ---------- 1. Layanan (harga & durasi terlihat lebih dulu)
+                  const _BookingStepHeading(
+                      number: 1, title: 'Pilih layanan'),
+                  if (categories.isEmpty)
+                    const SerfixEmptyState(
+                      title: 'Layanan belum tersedia',
+                      message: 'Tarik layar beranda untuk memuat ulang katalog.',
+                    )
+                  else
+                    for (final item in categories)
+                      _BookingServiceOption(
+                        category: item,
+                        selected: item.id == _categoryId,
+                        priceLabel: 'Mulai ${_money(item.baseFee)}',
+                        durationLabel: '± ${_duration(item.durationMinutes)}',
+                        icon: _categoryIcon(item.name),
+                        onTap: () => setState(() => _categoryId = item.id),
+                      ),
+
+                  // ---------- 2. Jadwal
+                  const SizedBox(height: AppSpacing.x4),
+                  const _BookingStepHeading(number: 2, title: 'Pilih jadwal'),
+                  SizedBox(
+                    height: 76,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: dates.length,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: AppSpacing.x2),
+                      itemBuilder: (_, index) {
+                        final date = dates[index];
+                        final open = _isOperatingDay(date);
+                        final selected = date == _selectedDate;
+                        final title = index == 0
+                            ? 'Hari ini'
+                            : index == 1
+                                ? 'Besok'
+                                : _dayNames[date.weekday - 1];
+                        return _DateChip(
+                          title: title,
+                          subtitle:
+                              '${date.day} ${_monthNames[date.month - 1]}',
+                          selected: selected,
+                          enabled: open,
+                          semanticLabel:
+                              '${_fullDayNames[date.weekday - 1]}, ${date.day} '
+                              '${_monthNames[date.month - 1]}'
+                              '${open ? '' : ', area tutup'}',
+                          onTap: () => setState(() {
+                            _selectedDate = date;
+                            _scheduleMissing = false;
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.x3),
+                  if (!_isOperatingDay(_selectedDate))
+                    Text(
+                      'Area ${_area.text.trim()} tidak beroperasi pada hari ini. '
+                      'Pilih tanggal lain.',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.error),
+                    )
+                  else if (slots.every((slot) => !slot.$2))
+                    Text(
+                      'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
+                      style: theme.textTheme.bodySmall,
+                    )
+                  else
+                    Wrap(
+                      spacing: AppSpacing.x2,
+                      runSpacing: AppSpacing.x2,
+                      children: [
+                        for (final slot in slots)
+                          ChoiceChip(
+                            label: Text(_hhmm(slot.$1)),
+                            selected: _selectedTime == slot.$1,
+                            onSelected: slot.$2
+                                ? (_) => setState(() {
+                                      _selectedTime = slot.$1;
+                                      _scheduleMissing = false;
+                                    })
+                                : null,
+                            tooltip: slot.$2 ? null : 'Slot sudah lewat',
+                          ),
+                      ],
+                    ),
+                  if (_scheduleMissing)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.x2),
+                      child: Text(
+                        'Pilih jam kedatangan teknisi.',
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.x1),
+                  Text(
+                    _selectedArea == null
+                        ? 'Jam layanan 08.00–17.00. Teknisi dikonfirmasi setelah pesanan dikirim.'
+                        : 'Jam layanan ${_area.text.trim()}: '
+                            '${_hhmm(_parseTime(_selectedArea!['opening_time'], const TimeOfDay(hour: 8, minute: 0)))}–'
+                            '${_hhmm(_parseTime(_selectedArea!['closing_time'], const TimeOfDay(hour: 17, minute: 0)))}. '
+                            'Teknisi dikonfirmasi setelah pesanan dikirim.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+
+                  // ---------- 3. Kendala
+                  const SizedBox(height: AppSpacing.x6),
+                  const _BookingStepHeading(
+                      number: 3, title: 'Ceritakan kendalanya'),
+                  _input(_device, 'Perangkat', 'Contoh: AC Daikin 1 PK'),
+                  _input(_issue, 'Keluhan', 'Contoh: AC menyala tapi tidak dingin',
+                      maxLines: 3),
+                  const SizedBox(height: AppSpacing.x3),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: _saving ? null : _pickPhoto,
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: Text(
+                        _photo == null
+                            ? 'Tambah foto kerusakan (opsional)'
+                            : 'Ganti foto',
+                      ),
+                    ),
+                  ),
+                  if (_photoBytes != null) ...[
+                    const SizedBox(height: AppSpacing.x2),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                      child: Image.memory(
+                        _photoBytes!,
+                        height: 144,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        semanticLabel: 'Foto kerusakan yang dipilih',
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : () => setState(() {
+                                  _photo = null;
+                                  _photoBytes = null;
+                                }),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Hapus foto'),
+                      ),
+                    ),
+                  ],
+
+                  // ---------- 4. Alamat
+                  const SizedBox(height: AppSpacing.x6),
+                  const _BookingStepHeading(number: 4, title: 'Alamat servis'),
+                  if (_addresses.isNotEmpty)
+                    Wrap(
+                      spacing: AppSpacing.x2,
+                      runSpacing: AppSpacing.x2,
+                      children: [
+                        for (final address in _addresses.take(4))
+                          ActionChip(
+                            avatar: const Icon(Icons.bookmark_outline, size: 18),
+                            label: Text(address['label']?.toString() ??
+                                'Alamat tersimpan'),
+                            onPressed: () => _useAddress(address),
+                          ),
+                      ],
+                    ),
+                  _input(_address, 'Alamat lengkap',
+                      'Nama jalan, nomor rumah, patokan',
+                      maxLines: 2),
+                  if (_areas.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.x3),
+                    Text('Area layanan', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: AppSpacing.x2),
+                    FormField<String>(
+                      validator: (_) => _area.text.trim().isEmpty
+                          ? 'Pilih area layanan'
+                          : null,
+                      builder: (field) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: AppSpacing.x2,
+                            runSpacing: AppSpacing.x2,
+                            children: [
+                              for (final area in _areas)
+                                ChoiceChip(
+                                  label: Text('${area['name']}'),
+                                  selected: _selectedArea == area,
+                                  onSelected: (_) {
+                                    setState(() =>
+                                        _area.text = '${area['name']}');
+                                    field.didChange(_area.text);
+                                  },
+                                ),
+                            ],
+                          ),
+                          if (field.hasError)
+                            Padding(
+                              padding:
+                                  const EdgeInsets.only(top: AppSpacing.x2),
+                              child: Text(
+                                field.errorText!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.error),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ] else
+                    _input(_area, 'Area layanan', 'Contoh: Surabaya'),
+                ],
+              ),
+            ),
+
+            // ---------- Ringkasan sticky + satu CTA
+            Material(
+              elevation: 8,
+              color: theme.colorScheme.surface,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      20, AppSpacing.x3, 20, AppSpacing.x3),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        container: true,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Estimasi biaya mulai',
+                                      style: theme.textTheme.bodySmall),
+                                  Text(
+                                    category == null
+                                        ? '-'
+                                        : _money(category.baseFee),
+                                    style: theme.textTheme.titleLarge,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.x3),
+                            Flexible(
+                              child: Text(
+                                _scheduledAt == null
+                                    ? 'Jadwal belum dipilih'
+                                    : '${_fullDayNames[_scheduledAt!.weekday - 1]}, '
+                                        '${_dateTime(_scheduledAt!)}',
+                                textAlign: TextAlign.end,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: _scheduledAt == null
+                                      ? theme.colorScheme.error
+                                      : theme.colorScheme.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.x3),
+                      SerfixPrimaryButton(
+                        label: 'Kirim pesanan',
+                        icon: Icons.send_outlined,
+                        isLoading: _saving,
+                        onPressed:
+                            _saving || categories.isEmpty ? null : _submit,
+                      ),
+                      const SizedBox(height: AppSpacing.x2),
+                      Text(
+                        'Harga akhir mengikuti diagnosis teknisi. Setiap '
+                        'perubahan biaya menunggu persetujuan Anda, dan pesanan '
+                        'dapat dibatalkan sebelum pekerjaan dimulai.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.x4),
-              Text('Ajukan layanan servis',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: AppSpacing.x4),
-              DropdownButtonFormField<int>(
-                initialValue: _categoryId,
-                decoration: const InputDecoration(labelText: 'Jenis layanan'),
-                items: categories
-                    .map((category) => DropdownMenuItem(
-                          value: category.id,
-                          child: Text(
-                              '${category.name} · ${_money(category.baseFee)}'),
-                        ))
-                    .toList(),
-                onChanged: (value) => setState(() => _categoryId = value),
-                validator: (value) =>
-                    value == null ? 'Pilih jenis layanan' : null,
-              ),
-              const SizedBox(height: AppSpacing.x2),
-              _input(_device, 'Perangkat', 'Contoh: AC Daikin 1 PK'),
-              _input(_issue, 'Keluhan', 'Jelaskan kendala yang dialami'),
-              const SizedBox(height: AppSpacing.x3),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: _saving ? null : _pickPhoto,
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  label: Text(
-                    _photo == null ? 'Tambah foto perangkat' : 'Ganti foto',
-                  ),
-                ),
-              ),
-              if (_photoBytes != null) ...[
-                const SizedBox(height: AppSpacing.x2),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  child: Image.memory(
-                    _photoBytes!,
-                    height: 144,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    semanticLabel: 'Foto perangkat yang dipilih',
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _saving
-                        ? null
-                        : () => setState(() {
-                              _photo = null;
-                              _photoBytes = null;
-                            }),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Hapus foto'),
-                  ),
-                ),
-              ],
-              _input(_address, 'Alamat servis', 'Alamat lengkap'),
-              _input(_area, 'Area layanan', 'Contoh: Bandung'),
-              const SizedBox(height: AppSpacing.x2),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.event_outlined),
-                title: const Text('Jadwal pilihan'),
-                subtitle: Text(_dateTime(_scheduledAt)),
-                trailing: const Icon(Icons.edit_calendar_outlined),
-                onTap: _pickSchedule,
-              ),
-              const _InfoTile(
-                icon: Icons.price_check_outlined,
-                title: 'Biaya transparan',
-                subtitle:
-                    'Estimasi awal terlihat sebelum servis. Perubahan harga menunggu persetujuan Anda.',
-              ),
-              const SizedBox(height: AppSpacing.x3),
-              SerfixPrimaryButton(
-                label: 'Kirim pengajuan',
-                icon: Icons.send_outlined,
-                isLoading: _saving,
-                onPressed: _saving || categories.isEmpty ? null : _submit,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _input(TextEditingController controller, String label, String hint) =>
+  Widget _input(TextEditingController controller, String label, String hint,
+          {int maxLines = 1}) =>
       Padding(
         padding: const EdgeInsets.only(top: 10),
         child: TextFormField(
           controller: controller,
+          maxLines: maxLines,
+          minLines: 1,
+          textInputAction:
+              maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
           decoration: InputDecoration(labelText: label, hintText: hint),
           validator: (value) =>
-              value == null || value.trim().isEmpty ? 'Wajib diisi' : null,
+              value == null || value.trim().isEmpty ? '$label wajib diisi' : null,
         ),
       );
 
@@ -2499,76 +2842,45 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     }
   }
 
-  Future<void> _pickSchedule() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _scheduledAt,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(now.year + 1),
-    );
-    if (!mounted || date == null) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_scheduledAt),
-    );
-    if (!mounted || time == null) return;
-    setState(() => _scheduledAt =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute));
-  }
-
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formValid = _formKey.currentState!.validate();
+    final scheduledAt = _scheduledAt;
+    setState(() => _scheduleMissing = scheduledAt == null);
+    if (!formValid || scheduledAt == null || _categoryId == null) {
+      _message(context, 'Lengkapi data yang ditandai sebelum mengirim.',
+          error: true);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final provider = context.read<SerfixProvider>();
-      final existingIds =
-          provider.requests.map((request) => request.id).toSet();
-      final categoryId = _categoryId!;
-      final deviceName = _device.text.trim();
-      final issue = _issue.text.trim();
-      final address = _address.text.trim();
-      final area = _area.text.trim();
-      await provider.createRequest(
-        categoryId: categoryId,
-        deviceName: deviceName,
-        issue: issue,
-        address: address,
-        area: area,
-        scheduledAt: _scheduledAt,
+      final requestId = await provider.createRequest(
+        categoryId: _categoryId!,
+        deviceName: _device.text.trim(),
+        issue: _issue.text.trim(),
+        address: _address.text.trim(),
+        area: _area.text.trim(),
+        scheduledAt: scheduledAt,
       );
       if (!mounted) return;
       String? photoMessage;
       final photo = _photo;
       final photoBytes = _photoBytes;
       if (photo != null && photoBytes != null) {
-        final createdRequests = provider.requests
-            .where(
-              (request) =>
-                  !existingIds.contains(request.id) &&
-                  request.categoryId == categoryId &&
-                  request.device == deviceName &&
-                  request.issue == issue &&
-                  request.address == address &&
-                  request.area == area,
-            )
-            .toList();
-        if (createdRequests.isEmpty) {
-          photoMessage =
-              'Pengajuan berhasil, tetapi foto belum tertaut. Anda dapat '
-              'menambahkannya dari detail layanan.';
+        if (requestId == null) {
+          photoMessage = 'Pesanan terkirim, tetapi foto belum tertaut. Anda '
+              'dapat menambahkannya dari menu Lampiran.';
         } else {
-          createdRequests.sort((a, b) => b.id.compareTo(a.id));
           try {
             await provider.uploadAttachment(
-              requestId: createdRequests.first.id,
-              kind: 'customer_evidence',
+              requestId: requestId,
+              kind: 'damage',
               fileName: photo.name,
               base64: base64Encode(photoBytes),
             );
           } catch (error) {
-            photoMessage =
-                'Pengajuan berhasil, tetapi foto belum terunggah: $error';
+            photoMessage = 'Pesanan terkirim, tetapi foto belum terunggah: '
+                '$error. Anda dapat mengunggahnya lagi dari menu Lampiran.';
           }
         }
       }
@@ -2576,7 +2888,9 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
       Navigator.of(context).pop();
       _message(
         context,
-        photoMessage ?? 'Pengajuan servis berhasil dikirim.',
+        photoMessage ??
+            'Pesanan terkirim. Kami akan memberi tahu Anda saat teknisi '
+                'dikonfirmasi.',
         error: photoMessage != null,
       );
     } catch (error) {
@@ -2584,6 +2898,199 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+}
+
+class _BookingStepHeading extends StatelessWidget {
+  const _BookingStepHeading({required this.number, required this.title});
+
+  final int number;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      header: true,
+      label: 'Langkah $number dari 4: $title',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.x3),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 12,
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+              child: Text('$number',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(width: AppSpacing.x2),
+            Text(title, style: theme.textTheme.titleMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BookingServiceOption extends StatelessWidget {
+  const _BookingServiceOption({
+    required this.category,
+    required this.selected,
+    required this.priceLabel,
+    required this.durationLabel,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final ServiceCategory category;
+  final bool selected;
+  final String priceLabel;
+  final String durationLabel;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final facts = [
+      priceLabel,
+      durationLabel,
+      if (category.warrantyMonths > 0) 'Garansi ${category.warrantyMonths} bulan',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.x2),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        inMutuallyExclusiveGroup: true,
+        label: '${category.name}. ${facts.join(', ')}',
+        excludeSemantics: true,
+        child: Material(
+          color: selected
+              ? primary.withValues(alpha: 0.08)
+              : theme.colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            side: BorderSide(
+              color: selected ? primary : theme.colorScheme.outlineVariant,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.x3),
+              child: Row(
+                children: [
+                  Icon(icon, color: primary),
+                  const SizedBox(width: AppSpacing.x3),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(category.name, style: theme.textTheme.titleSmall),
+                        if (category.description.isNotEmpty)
+                          Text(
+                            category.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        const SizedBox(height: AppSpacing.x1),
+                        Text(
+                          facts.join(' · '),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurface,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    color: selected
+                        ? primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DateChip extends StatelessWidget {
+  const _DateChip({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.enabled,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool enabled;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final foreground = !enabled
+        ? theme.colorScheme.onSurfaceVariant
+        : selected
+            ? theme.colorScheme.onPrimary
+            : theme.colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? primary : theme.colorScheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          side: BorderSide(
+            color: selected ? primary : theme.colorScheme.outlineVariant,
+          ),
+        ),
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          child: SizedBox(
+            width: 72,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(title,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                        color: foreground, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(enabled ? subtitle : 'Tutup',
+                    style: theme.textTheme.labelMedium
+                        ?.copyWith(color: foreground)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -3731,7 +4238,7 @@ class _TechnicianOptionCard extends StatelessWidget {
                   selected
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_off_rounded,
-                  color: selected ? accent : AppColors.neutral400,
+                  color: selected ? accent : AppColors.neutral500,
                 ),
               ],
             ),
@@ -4150,23 +4657,6 @@ class _DetailRow extends StatelessWidget {
           Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
         ],
       );
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-
-  final ServiceRequestStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    return SerfixStatusBadge(
-      label: status.label,
-      color: _statusColor(
-        status,
-        isDark: Theme.of(context).brightness == Brightness.dark,
-      ),
-    );
-  }
 }
 
 class _MiniTag extends StatelessWidget {
@@ -4784,21 +5274,6 @@ IconData _roleIcon(SerfixRole role) => switch (role) {
       SerfixRole.technician => Icons.engineering_outlined,
       SerfixRole.admin => Icons.manage_accounts_outlined,
       SerfixRole.manager => Icons.analytics_outlined,
-    };
-
-Color _statusColor(ServiceRequestStatus status, {bool isDark = false}) =>
-    switch (status) {
-      ServiceRequestStatus.requested ||
-      ServiceRequestStatus.waitingApproval =>
-        isDark ? const Color(0xFFFFBE6B) : AppColors.warning,
-      ServiceRequestStatus.assigned =>
-        isDark ? const Color(0xFF8CC8FF) : AppColors.secondary,
-      ServiceRequestStatus.inProgress =>
-        isDark ? AppColors.accent : AppColors.primary,
-      ServiceRequestStatus.completed =>
-        isDark ? const Color(0xFF55D6A4) : AppColors.success,
-      ServiceRequestStatus.cancelled =>
-        isDark ? AppColors.neutral300 : AppColors.neutral500,
     };
 
 IconData _categoryIcon(String name) {

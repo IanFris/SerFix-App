@@ -348,7 +348,7 @@ class SerfixProvider extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> createRequest({
+  Future<int?> createRequest({
     required int categoryId,
     required String deviceName,
     required String issue,
@@ -356,7 +356,7 @@ class SerfixProvider extends ChangeNotifier {
     required String area,
     required DateTime scheduledAt,
   }) async {
-    await ApiService.createServiceRequest(
+    final id = await ApiService.createServiceRequest(
       categoryId: categoryId,
       deviceName: deviceName,
       issue: issue,
@@ -365,6 +365,7 @@ class SerfixProvider extends ChangeNotifier {
       scheduledAt: scheduledAt,
     );
     await refresh();
+    return id;
   }
 
   Future<void> assignRequest({

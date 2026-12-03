@@ -41,10 +41,10 @@ extension SerfixRoleLabel on SerfixRole {
 
 extension ServiceRequestStatusLabel on ServiceRequestStatus {
   String get label => switch (this) {
-        ServiceRequestStatus.requested => 'Menunggu penugasan',
-        ServiceRequestStatus.assigned => 'Menunggu persetujuan',
-        ServiceRequestStatus.inProgress => 'Sedang dikerjakan',
-        ServiceRequestStatus.waitingApproval => 'Menunggu persetujuan biaya',
+        ServiceRequestStatus.requested => 'Menunggu Konfirmasi',
+        ServiceRequestStatus.assigned => 'Teknisi Ditugaskan',
+        ServiceRequestStatus.inProgress => 'Sedang Dikerjakan',
+        ServiceRequestStatus.waitingApproval => 'Perlu Persetujuan Biaya',
         ServiceRequestStatus.completed => 'Selesai',
         ServiceRequestStatus.cancelled => 'Dibatalkan',
       };
@@ -169,6 +169,8 @@ class SerfixRequest {
     this.warrantyMonths = 0,
     this.warrantyEndsAt,
     this.estimateApproved = false,
+    this.trackingStatus,
+    this.trackingEtaMinutes,
   });
 
   final int id;
@@ -195,6 +197,10 @@ class SerfixRequest {
   final int warrantyMonths;
   final DateTime? warrantyEndsAt;
   final bool estimateApproved;
+
+  /// Status perjalanan teknisi: not_started, heading, arrived, working, completed.
+  final String? trackingStatus;
+  final int? trackingEtaMinutes;
 
   factory SerfixRequest.fromJson(Map<String, dynamic> json) {
     final partsJson = json['parts'];
@@ -239,6 +245,10 @@ class SerfixRequest {
       warrantyEndsAt:
           DateTime.tryParse(json['warranty_ends_at']?.toString() ?? ''),
       estimateApproved: json['estimate_approved_at'] != null,
+      trackingStatus: json['tracking_status'] as String?,
+      trackingEtaMinutes: json['tracking_eta_minutes'] == null
+          ? null
+          : _intOr(json['tracking_eta_minutes'], 0),
     );
   }
 
@@ -274,5 +284,7 @@ class SerfixRequest {
         'warranty_months': warrantyMonths,
         'warranty_ends_at': warrantyEndsAt?.toIso8601String(),
         'estimate_approved_at': estimateApproved ? scheduledAt.toIso8601String() : null,
+        'tracking_status': trackingStatus,
+        'tracking_eta_minutes': trackingEtaMinutes,
       };
 }

@@ -121,10 +121,10 @@ function admin_money(mixed $value): string
 function admin_status_label(string $status): string
 {
     return match ($status) {
-        'requested' => 'Menunggu teknisi',
-        'assigned' => 'Terjadwal',
-        'in_progress' => 'Sedang dikerjakan',
-        'waiting_approval' => 'Menunggu persetujuan',
+        'requested' => 'Menunggu Konfirmasi',
+        'assigned' => 'Teknisi Ditugaskan',
+        'in_progress' => 'Sedang Dikerjakan',
+        'waiting_approval' => 'Perlu Persetujuan Biaya',
         'completed' => 'Selesai',
         'cancelled' => 'Dibatalkan',
         default => $status,
@@ -194,7 +194,7 @@ function admin_page_url(string $page): string
                 <span class="workload-icon workload-icon-amber">!</span><span class="workload-copy"><strong>Menunggu teknisi</strong><small>Pengajuan baru perlu ditugaskan</small></span><b><?= number_format($counts['pending_assignment']) ?></b>
               </a>
               <a class="workload-row" href="<?= admin_escape(admin_page_url('requests')) ?>">
-                <span class="workload-icon workload-icon-blue">Rp</span><span class="workload-copy"><strong>Menunggu persetujuan</strong><small>Estimasi biaya menunggu pelanggan</small></span><b><?= number_format($counts['waiting_approval']) ?></b>
+                <span class="workload-icon workload-icon-blue">Rp</span><span class="workload-copy"><strong>Perlu Persetujuan Biaya</strong><small>Estimasi biaya menunggu pelanggan</small></span><b><?= number_format($counts['waiting_approval']) ?></b>
               </a>
               <a class="workload-row" href="<?= admin_escape(admin_page_url('requests')) ?>">
                 <span class="workload-icon workload-icon-green">↻</span><span class="workload-copy"><strong>Sedang dikerjakan</strong><small>Servis yang aktif ditangani</small></span><b><?= number_format($counts['in_progress']) ?></b>

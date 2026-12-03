@@ -55,13 +55,16 @@ function request_list_query(): string
                     WHERE wop.work_order_id = wo.id) AS parts_count,
                    warranty.starts_at AS warranty_starts_at,
                    warranty.ends_at AS warranty_ends_at,
-                   warranty.status AS warranty_status
+                   warranty.status AS warranty_status,
+                   tracking.status AS tracking_status,
+                   tracking.eta_minutes AS tracking_eta_minutes
             FROM service_requests sr
             JOIN users customer ON customer.id = sr.customer_id
             LEFT JOIN users technician ON technician.id = sr.technician_id
             JOIN service_categories sc ON sc.id = sr.category_id
             LEFT JOIN work_orders wo ON wo.service_request_id = sr.id
-            LEFT JOIN warranties warranty ON warranty.service_request_id = sr.id';
+            LEFT JOIN warranties warranty ON warranty.service_request_id = sr.id
+            LEFT JOIN service_tracking tracking ON tracking.service_request_id = sr.id';
 }
 
 $db = (new Database())->getConnection();
