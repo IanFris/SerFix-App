@@ -655,6 +655,17 @@ class SerfixProvider extends ChangeNotifier {
   }) =>
       ApiService.resetPassword(email: email, otp: otp, password: password);
 
+  Future<List<Map<String, dynamic>>> getSlotAvailability({
+    required String area,
+    required int categoryId,
+    required DateTime date,
+  }) =>
+      ApiService.getSlotAvailability(
+          area: area, categoryId: categoryId, date: date);
+
+  Future<Map<String, dynamic>> getTechnicianProfile(int id) =>
+      ApiService.getTechnicianProfile(id);
+
   Future<List<Map<String, dynamic>>> getServiceAreas() =>
       ApiService.getServiceAreas();
 

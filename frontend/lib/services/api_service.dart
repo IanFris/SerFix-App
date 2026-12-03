@@ -193,6 +193,34 @@ class ApiService {
         .toList();
   }
 
+  /// Jumlah teknisi tersedia per slot jam (tanpa identitas teknisi).
+  static Future<List<Map<String, dynamic>>> getSlotAvailability({
+    required String area,
+    required int categoryId,
+    required DateTime date,
+  }) async {
+    final day = '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+    final uri = Uri.parse(ApiConstants.technicians).replace(queryParameters: {
+      'action': 'availability',
+      'area': area,
+      'category_id': '$categoryId',
+      'date': day,
+    });
+    return _mapList(await _getData(uri.toString()));
+  }
+
+  static Future<Map<String, dynamic>> getTechnicianProfile(int id) async {
+    final uri = Uri.parse(ApiConstants.technicians)
+        .replace(queryParameters: {'action': 'profile', 'id': '$id'});
+    final data = await _getData(uri.toString());
+    if (data is! Map) {
+      throw const ApiException('Format profil teknisi tidak valid.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   static Future<List<Map<String, dynamic>>> getStaff() async =>
       _mapList(await _getData(ApiConstants.staff));
 

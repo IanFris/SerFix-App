@@ -20,7 +20,70 @@ import '../../providers/auth_provider.dart';
 import '../../providers/serfix_provider.dart';
 import '../../widgets/order_status.dart';
 import '../../widgets/serfix_components.dart';
+import '../../widgets/technician_profile.dart';
 import '../settings/settings_screen.dart';
+
+/// Tab navigasi utama. Pelanggan memakai 4 tab (PRD 7.2-A):
+/// Beranda · Pesanan · Bantuan · Akun. Chat dan garansi pelanggan ada di
+/// dalam Bantuan dan di setiap kartu pesanan. Staf tetap memakai tab kerja.
+enum _MainTab { home, orders, messages, warranty, help, account }
+
+List<_MainTab> _tabsFor(SerfixRole role) => role == SerfixRole.customer
+    ? const [_MainTab.home, _MainTab.orders, _MainTab.help, _MainTab.account]
+    : const [
+        _MainTab.home,
+        _MainTab.orders,
+        _MainTab.messages,
+        _MainTab.warranty,
+        _MainTab.account,
+      ];
+
+SerfixBottomNavItem _navItem(_MainTab tab, SerfixRole role) => switch (tab) {
+      _MainTab.home => const SerfixBottomNavItem(
+          label: 'Beranda',
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home),
+      _MainTab.orders => role == SerfixRole.customer
+          ? const SerfixBottomNavItem(
+              label: 'Pesanan',
+              icon: Icons.receipt_long_outlined,
+              selectedIcon: Icons.receipt_long)
+          : const SerfixBottomNavItem(
+              label: 'Layanan',
+              icon: Icons.handyman_outlined,
+              selectedIcon: Icons.handyman),
+      _MainTab.messages => const SerfixBottomNavItem(
+          label: 'Pesan',
+          icon: Icons.chat_bubble_outline,
+          selectedIcon: Icons.chat_bubble),
+      _MainTab.warranty => const SerfixBottomNavItem(
+          label: 'Garansi',
+          icon: Icons.verified_user_outlined,
+          selectedIcon: Icons.verified_user),
+      _MainTab.help => const SerfixBottomNavItem(
+          label: 'Bantuan',
+          icon: Icons.support_agent_outlined,
+          selectedIcon: Icons.support_agent),
+      _MainTab.account => const SerfixBottomNavItem(
+          label: 'Akun',
+          icon: Icons.person_outline,
+          selectedIcon: Icons.person),
+    };
+
+/// Halaman sekunder (percakapan, garansi) yang dibuka dari Bantuan/Beranda.
+Future<void> _openSubPage(BuildContext context, String title, Widget child) =>
+    Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: child,
+      ),
+    ));
+
+void _openConversations(BuildContext context) =>
+    _openSubPage(context, 'Percakapan', const _MessageList(showHeading: false));
+
+void _openWarranties(BuildContext context) => _openSubPage(
+    context, 'Garansi saya', const _WarrantyList(showHeading: false));
 
 class SerfixMainScreen extends StatefulWidget {
   const SerfixMainScreen({super.key});
@@ -31,7 +94,7 @@ class SerfixMainScreen extends StatefulWidget {
 
 class _SerfixMainScreenState extends State<SerfixMainScreen>
     with WidgetsBindingObserver {
-  int _tab = 0;
+  _MainTab _tab = _MainTab.home;
   StreamSubscription<List<Map<String, dynamic>>>? _incomingSubscription;
   late final SerfixProvider _serfix;
 
@@ -129,11 +192,14 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     final auth = context.watch<AuthProvider>();
     final user = auth.currentUser;
     final role = provider.role;
-    final labels = ['Beranda', 'Layanan', 'Pesan', 'Garansi', 'Akun'];
+    final tabs = _tabsFor(role);
+    // Peran bisa berubah setelah data dimuat; pastikan tab aktif tetap valid.
+    final tab = tabs.contains(_tab) ? _tab : _MainTab.home;
+    final tabIndex = tabs.indexOf(tab);
     return Scaffold(
       appBar: SerfixAppBar(
         title: 'SerFix',
-        subtitle: labels[_tab],
+        subtitle: _navItem(tab, role).label,
         leading: Container(
           width: AppSpacing.appLogoSize,
           height: AppSpacing.appLogoSize,
@@ -236,58 +302,36 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
             ),
           Expanded(
             child: IndexedStack(
-              index: _tab,
+              index: tabIndex,
               children: [
-                _Dashboard(
-                    user: user,
-                    onNavigate: (tab) => setState(() => _tab = tab)),
-                const _RequestList(),
-                const _MessageList(),
-                const _WarrantyList(),
-                _AccountPage(user: user),
+                for (final item in tabs)
+                  switch (item) {
+                    _MainTab.home => _Dashboard(
+                        user: user,
+                        onNavigate: (next) => setState(() => _tab = next)),
+                    _MainTab.orders => const _RequestList(),
+                    _MainTab.messages => const _MessageList(),
+                    _MainTab.warranty => const _WarrantyList(),
+                    _MainTab.help => const _HelpPage(),
+                    _MainTab.account => _AccountPage(user: user),
+                  },
               ],
             ),
           ),
         ],
       ),
       floatingActionButton:
-          !auth.isGuest && role == SerfixRole.customer && _tab == 1
+          !auth.isGuest && role == SerfixRole.customer && tab == _MainTab.orders
               ? FloatingActionButton.extended(
                   onPressed: () => _openRequestForm(context),
                   icon: const Icon(Icons.add_rounded),
-                  label: const Text('Ajukan servis'),
+                  label: const Text('Pesan layanan'),
                 )
               : null,
       bottomNavigationBar: SerfixBottomNavigation(
-        selectedIndex: _tab,
-        onSelected: (index) => setState(() => _tab = index),
-        items: const [
-          SerfixBottomNavItem(
-            label: 'Beranda',
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home,
-          ),
-          SerfixBottomNavItem(
-            label: 'Layanan',
-            icon: Icons.handyman_outlined,
-            selectedIcon: Icons.handyman,
-          ),
-          SerfixBottomNavItem(
-            label: 'Pesan',
-            icon: Icons.chat_bubble_outline,
-            selectedIcon: Icons.chat_bubble,
-          ),
-          SerfixBottomNavItem(
-            label: 'Garansi',
-            icon: Icons.verified_user_outlined,
-            selectedIcon: Icons.verified_user,
-          ),
-          SerfixBottomNavItem(
-            label: 'Akun',
-            icon: Icons.person_outline,
-            selectedIcon: Icons.person,
-          ),
-        ],
+        selectedIndex: tabIndex,
+        onSelected: (index) => setState(() => _tab = tabs[index]),
+        items: [for (final item in tabs) _navItem(item, role)],
       ),
     );
   }
@@ -427,13 +471,24 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     if (id != null) {
       _serfix.readNotifications(id: id).catchError((Object _) {});
     }
-    final targetTab = switch (item['type']?.toString()) {
-      'message' => 2,
-      'warranty' => 3,
-      'general' => null,
-      _ => item['service_request_id'] == null ? null : 1,
-    };
-    if (targetTab != null && mounted) setState(() => _tab = targetTab);
+    if (!mounted) return;
+    final customer = _serfix.role == SerfixRole.customer;
+    switch (item['type']?.toString()) {
+      case 'message':
+        customer
+            ? _openConversations(context)
+            : setState(() => _tab = _MainTab.messages);
+      case 'warranty':
+        customer
+            ? _openWarranties(context)
+            : setState(() => _tab = _MainTab.warranty);
+      case 'general':
+        break;
+      default:
+        if (item['service_request_id'] != null) {
+          setState(() => _tab = _MainTab.orders);
+        }
+    }
   }
 }
 
@@ -461,11 +516,121 @@ String _relativeTime(String? value) {
       '${two(time.hour)}:${two(time.minute)}';
 }
 
+/// Tab Bantuan pelanggan: jalan pintas saat ada masalah + FAQ yang
+/// menjelaskan aturan aplikasi yang sebenarnya (PRD 2.2: bantuan minim).
+class _HelpPage extends StatelessWidget {
+  const _HelpPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
+    final activeChats = provider.requests
+        .where((request) => request.technicianId != null &&
+            request.status != ServiceRequestStatus.cancelled)
+        .length;
+    final activeWarranties = provider.warranties
+        .where((item) => item['status']?.toString() == 'active')
+        .length;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+      children: [
+        Text('Bantuan', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        const Text('Hubungi teknisi, klaim garansi, atau temukan jawaban cepat.'),
+        const SizedBox(height: AppSpacing.x4),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_outline),
+                title: const Text('Percakapan dengan teknisi'),
+                subtitle: Text(activeChats == 0
+                    ? 'Tersedia setelah teknisi ditugaskan'
+                    : '$activeChats pesanan dapat dihubungi'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openConversations(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.verified_user_outlined),
+                title: const Text('Garansi & klaim'),
+                subtitle: Text(activeWarranties == 0
+                    ? 'Lihat masa garansi servis Anda'
+                    : '$activeWarranties garansi aktif'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openWarranties(context),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.x6),
+        const _SectionHeading(title: 'Pertanyaan umum'),
+        const SizedBox(height: AppSpacing.x2),
+        const _FaqTile(
+          question: 'Bagaimana biaya servis ditentukan?',
+          answer: 'Harga "mulai" pada setiap layanan adalah biaya dasar. '
+              'Setelah memeriksa, teknisi mengirim estimasi biaya termasuk '
+              'sparepart. Pekerjaan baru dimulai setelah Anda menyetujui '
+              'estimasi, dan setiap perubahan biaya selalu meminta persetujuan '
+              'Anda lagi.',
+        ),
+        const _FaqTile(
+          question: 'Bisakah saya membatalkan atau mengubah jadwal?',
+          answer: 'Bisa. Buka tab Pesanan, lalu pilih "Ubah jadwal" atau '
+              '"Batalkan" pada kartu pesanan. Pesanan dapat dibatalkan '
+              'sebelum pekerjaan dimulai.',
+        ),
+        _FaqTile(
+          question: 'Apa arti status pesanan saya?',
+          answer: [
+            for (final step in orderTimelineSteps) '• ${step.label}',
+            '• Perlu Persetujuan Biaya: teknisi menunggu Anda menyetujui '
+                'estimasi.',
+          ].join('\n'),
+        ),
+        const _FaqTile(
+          question: 'Kapan dan bagaimana saya membayar?',
+          answer: 'Pembayaran dilakukan setelah servis selesai, melalui tombol '
+              '"Bayar servis" pada kartu pesanan. Pembayaran tunai atau transfer '
+              'diverifikasi admin sebelum berstatus lunas.',
+        ),
+        const _FaqTile(
+          question: 'Bagaimana cara klaim garansi?',
+          answer: 'Buka "Garansi & klaim" di halaman ini, pilih servis yang '
+              'masih dalam masa garansi, lalu jelaskan kendalanya. Tim kami '
+              'akan meninjau dan memberi kabar melalui notifikasi.',
+        ),
+      ],
+    );
+  }
+}
+
+class _FaqTile extends StatelessWidget {
+  const _FaqTile({required this.question, required this.answer});
+
+  final String question;
+  final String answer;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: AppSpacing.x2),
+        child: ExpansionTile(
+          shape: const Border(),
+          title: Text(question, style: Theme.of(context).textTheme.titleSmall),
+          childrenPadding: const EdgeInsets.fromLTRB(
+              AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [Text(answer)],
+        ),
+      );
+}
+
 class _Dashboard extends StatelessWidget {
   const _Dashboard({required this.user, required this.onNavigate});
 
   final User? user;
-  final ValueChanged<int> onNavigate;
+  final ValueChanged<_MainTab> onNavigate;
 
   @override
   Widget build(BuildContext context) {
@@ -545,9 +710,9 @@ class _Dashboard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _QuickActionTile(
-                    label: 'Riwayat',
-                    icon: Icons.history_rounded,
-                    onTap: () => onNavigate(1),
+                    label: 'Pesanan',
+                    icon: Icons.receipt_long_outlined,
+                    onTap: () => onNavigate(_MainTab.orders),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.x2),
@@ -555,7 +720,7 @@ class _Dashboard extends StatelessWidget {
                   child: _QuickActionTile(
                     label: 'Chat teknisi',
                     icon: Icons.chat_bubble_outline,
-                    onTap: () => onNavigate(2),
+                    onTap: () => _openConversations(context),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.x2),
@@ -563,7 +728,7 @@ class _Dashboard extends StatelessWidget {
                   child: _QuickActionTile(
                     label: 'Garansi',
                     icon: Icons.verified_user_outlined,
-                    onTap: () => onNavigate(3),
+                    onTap: () => _openWarranties(context),
                   ),
                 ),
               ],
@@ -574,7 +739,7 @@ class _Dashboard extends StatelessWidget {
               const SizedBox(height: AppSpacing.x3),
               _ActiveServiceCard(
                 request: activeRequest,
-                onTap: () => onNavigate(1),
+                onTap: () => onNavigate(_MainTab.orders),
               ),
             ],
             const SizedBox(height: AppSpacing.x6),
@@ -582,7 +747,7 @@ class _Dashboard extends StatelessWidget {
               children: [
                 const Expanded(child: _SectionHeading(title: 'Pilih layanan')),
                 TextButton(
-                  onPressed: () => onNavigate(1),
+                  onPressed: () => onNavigate(_MainTab.orders),
                   child: const Text('Lihat semua'),
                 ),
               ],
@@ -647,7 +812,7 @@ class _Dashboard extends StatelessWidget {
                 const Expanded(
                     child: _SectionHeading(title: 'Layanan terbaru')),
                 TextButton(
-                  onPressed: () => onNavigate(1),
+                  onPressed: () => onNavigate(_MainTab.orders),
                   child: const Text('Lihat semua'),
                 ),
               ],
@@ -1029,7 +1194,9 @@ class _SummaryGrid extends StatelessWidget {
 }
 
 class _MessageList extends StatelessWidget {
-  const _MessageList();
+  const _MessageList({this.showHeading = true});
+
+  final bool showHeading;
 
   @override
   Widget build(BuildContext context) {
@@ -1039,10 +1206,12 @@ class _MessageList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
       children: [
-        Text('Pesan', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 4),
-        const Text('Percakapan untuk setiap servis kamu.'),
-        const SizedBox(height: 14),
+        if (showHeading) ...[
+          Text('Pesan', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 4),
+          const Text('Percakapan untuk setiap servis.'),
+          const SizedBox(height: 14),
+        ],
         if (requests.isEmpty)
           const SerfixEmptyState(
             title: 'Belum ada percakapan',
@@ -1697,12 +1866,44 @@ class _RequestCard extends StatelessWidget {
             const Divider(height: AppSpacing.x6),
             _DetailRow(icon: Icons.schedule_outlined, text: schedule),
             const SizedBox(height: AppSpacing.x2),
-            _DetailRow(
-              icon: Icons.person_outline,
-              text: role == SerfixRole.customer
-                  ? 'Teknisi: ${request.technicianName ?? 'Menunggu penugasan'}'
-                  : 'Pelanggan: ${request.customerName}',
-            ),
+            if (role == SerfixRole.customer && request.technicianId != null)
+              InkWell(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                onTap: () => showTechnicianProfile(
+                  context,
+                  technicianId: request.technicianId!,
+                  name: request.technicianName ?? 'Teknisi',
+                ),
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _DetailRow(
+                          icon: Icons.engineering_outlined,
+                          text: 'Teknisi: ${request.technicianName ?? '-'}',
+                        ),
+                      ),
+                      Text(
+                        'Lihat profil',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          color: Theme.of(context).colorScheme.primary),
+                    ],
+                  ),
+                ),
+              )
+            else
+              _DetailRow(
+                icon: Icons.person_outline,
+                text: role == SerfixRole.customer
+                    ? 'Teknisi: menunggu konfirmasi'
+                    : 'Pelanggan: ${request.customerName}',
+              ),
             const SizedBox(height: AppSpacing.x2),
             _DetailRow(
                 icon: Icons.location_on_outlined,
@@ -2320,6 +2521,11 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
   Uint8List? _photoBytes;
   List<Map<String, dynamic>> _areas = [];
   List<Map<String, dynamic>> _addresses = [];
+  // Jumlah teknisi tersedia per slot ("HH:mm"). null = belum/tidak tersedia,
+  // sehingga form tetap bisa dipakai tanpa data ketersediaan.
+  Map<String, int>? _availability;
+  String? _availabilityKey;
+  bool _availabilityLoading = false;
 
   static const _dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
   static const _fullDayNames = [
@@ -2429,6 +2635,42 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     return slots;
   }
 
+  String _slotKey(TimeOfDay time) =>
+      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+  /// Muat ulang ketersediaan bila layanan, area, atau tanggal berubah.
+  void _syncAvailability() {
+    final area = _area.text.trim();
+    final categoryId = _categoryId;
+    final key = '$area|$categoryId|$_selectedDate';
+    if (key == _availabilityKey) return;
+    _availabilityKey = key;
+    if (area.isEmpty || categoryId == null || _selectedArea == null) {
+      _availability = null;
+      return;
+    }
+    _availabilityLoading = true;
+    final provider = context.read<SerfixProvider>();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      Map<String, int>? result;
+      try {
+        final slots = await provider.getSlotAvailability(
+            area: area, categoryId: categoryId, date: _selectedDate);
+        result = {
+          for (final slot in slots)
+            '${slot['time']}': int.tryParse('${slot['available']}') ?? 0,
+        };
+      } catch (_) {
+        result = null;
+      }
+      if (!mounted || _availabilityKey != key) return;
+      setState(() {
+        _availability = result;
+        _availabilityLoading = false;
+      });
+    });
+  }
+
   DateTime? get _scheduledAt => _selectedTime == null
       ? null
       : DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day,
@@ -2458,7 +2700,17 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
       _categoryId = categories.first.id;
     }
     final category = _selectedCategory(categories);
-    final slots = _slots(category?.durationMinutes ?? 120);
+    _syncAvailability();
+    final availability = _availability;
+    // Slot yang sudah lewat atau tanpa teknisi tersedia tidak bisa dipilih.
+    final slots = [
+      for (final slot in _slots(category?.durationMinutes ?? 120))
+        (
+          slot.$1,
+          slot.$2 &&
+              (availability == null || (availability[_slotKey(slot.$1)] ?? 0) > 0),
+        ),
+    ];
     if (_selectedTime != null &&
         !slots.any((slot) => slot.$1 == _selectedTime && slot.$2)) {
       _selectedTime = null;
@@ -2570,9 +2822,14 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: theme.colorScheme.error),
                     )
+                  else if (_availabilityLoading && availability == null)
+                    const SerfixSkeleton(height: 44, radius: AppSpacing.radiusMd)
                   else if (slots.every((slot) => !slot.$2))
                     Text(
-                      'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
+                      availability != null
+                          ? 'Semua teknisi di ${_area.text.trim()} sudah penuh '
+                              'pada tanggal ini. Pilih tanggal lain.'
+                          : 'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
                       style: theme.textTheme.bodySmall,
                     )
                   else
@@ -2582,7 +2839,20 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                       children: [
                         for (final slot in slots)
                           ChoiceChip(
-                            label: Text(_hhmm(slot.$1)),
+                            label: availability == null
+                                ? Text(_hhmm(slot.$1))
+                                : Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(_hhmm(slot.$1)),
+                                      Text(
+                                        (availability[_slotKey(slot.$1)] ?? 0) > 0
+                                            ? '${availability[_slotKey(slot.$1)]} teknisi'
+                                            : 'Penuh',
+                                        style: theme.textTheme.labelSmall,
+                                      ),
+                                    ],
+                                  ),
                             selected: _selectedTime == slot.$1,
                             onSelected: slot.$2
                                 ? (_) => setState(() {
@@ -2590,7 +2860,12 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                                       _scheduleMissing = false;
                                     })
                                 : null,
-                            tooltip: slot.$2 ? null : 'Slot sudah lewat',
+                            tooltip: slot.$2
+                                ? null
+                                : (availability != null &&
+                                        (availability[_slotKey(slot.$1)] ?? 0) == 0
+                                    ? 'Teknisi penuh'
+                                    : 'Slot sudah lewat'),
                           ),
                       ],
                     ),
@@ -2606,7 +2881,8 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                   const SizedBox(height: AppSpacing.x1),
                   Text(
                     _selectedArea == null
-                        ? 'Jam layanan 08.00–17.00. Teknisi dikonfirmasi setelah pesanan dikirim.'
+                        ? 'Pilih area di langkah 4 untuk melihat ketersediaan teknisi. '
+                            'Jam layanan umum 08.00–17.00.'
                         : 'Jam layanan ${_area.text.trim()}: '
                             '${_hhmm(_parseTime(_selectedArea!['opening_time'], const TimeOfDay(hour: 8, minute: 0)))}–'
                             '${_hhmm(_parseTime(_selectedArea!['closing_time'], const TimeOfDay(hour: 17, minute: 0)))}. '
@@ -3095,7 +3371,9 @@ class _DateChip extends StatelessWidget {
 }
 
 class _WarrantyList extends StatelessWidget {
-  const _WarrantyList();
+  const _WarrantyList({this.showHeading = true});
+
+  final bool showHeading;
 
   @override
   Widget build(BuildContext context) {
@@ -3107,9 +3385,11 @@ class _WarrantyList extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
         children: [
-          Text('Garansi dan klaim',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 4),
+          if (showHeading) ...[
+            Text('Garansi dan klaim',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 4),
+          ],
           const Text('Riwayat masa garansi servis dan status klaim.'),
           const SizedBox(height: 14),
           if (warranties.isEmpty)
