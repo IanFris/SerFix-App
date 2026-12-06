@@ -5,6 +5,7 @@ require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
 require_once __DIR__ . '/../helpers/notifications.php';
+require_once __DIR__ . '/../helpers/rewards.php';
 
 function request_datetime(mixed $value): ?string
 {
@@ -42,10 +43,11 @@ function request_list_query(): string
 {
     return 'SELECT sr.id, sr.customer_id, customer.name AS customer_name,
                    sr.technician_id, technician.name AS technician_name,
-                   sr.category_id, sc.name AS service_name, sc.warranty_months,
+                   sr.category_id, sr.asset_id, sc.name AS service_name, sc.warranty_months,
                    sr.device_name, sr.issue_description, sr.service_address, sr.service_area,
                    sr.requested_at, sr.duration_minutes, sr.status,
-                   sr.estimate_amount, sr.final_amount, sr.estimate_approved_at,
+                   sr.estimate_amount, sr.voucher_code, sr.discount_amount,
+                   sr.final_amount, sr.estimate_approved_at,
                    wo.id AS work_order_id, wo.diagnosis, wo.work_description,
                    wo.technician_notes, wo.started_at, wo.completed_at,
                    COALESCE((SELECT p.status FROM payments p
@@ -113,10 +115,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                           OR CAST(sr.id AS CHAR) LIKE :search)';
         $params[':search'] = '%' . $search . '%';
     }
+    $dateFrom = trim((string)($_GET['date_from'] ?? ''));
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+        $conditions[] = 'sr.requested_at >= :date_from';
+        $params[':date_from'] = $dateFrom . ' 00:00:00';
+    }
+    $dateTo = trim((string)($_GET['date_to'] ?? ''));
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+        $conditions[] = 'sr.requested_at <= :date_to';
+        $params[':date_to'] = $dateTo . ' 23:59:59';
+    }
     if ($conditions !== []) {
         $sql .= ' WHERE ' . implode(' AND ', $conditions);
     }
     $sql .= ' ORDER BY sr.requested_at DESC, sr.id DESC';
+    $limit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT);
+    $offset = filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT);
+    if ($limit !== false && $limit !== null && $limit > 0) {
+        $safeLimit = min(100, (int)$limit);
+        $safeOffset = ($offset !== false && $offset !== null && $offset >= 0) ? (int)$offset : 0;
+        $sql .= " LIMIT $safeLimit OFFSET $safeOffset";
+    }
     if ($requestId === false) {
         sendResponse('error', 'ID layanan tidak valid.', null, 400);
     }
@@ -132,7 +151,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $request['customer_id'] = (int)$request['customer_id'];
         $request['technician_id'] = $request['technician_id'] === null ? null : (int)$request['technician_id'];
         $request['category_id'] = (int)$request['category_id'];
+        $request['asset_id'] = $request['asset_id'] === null ? null : (int)$request['asset_id'];
         $request['estimate_amount'] = (float)$request['estimate_amount'];
+        $request['discount_amount'] = (float)($request['discount_amount'] ?? 0);
         $request['final_amount'] = $request['final_amount'] === null ? null : (float)$request['final_amount'];
         $request['duration_minutes'] = (int)$request['duration_minutes'];
         $request['parts_count'] = (int)($request['parts_count'] ?? 0);
@@ -200,27 +221,78 @@ if ($action === 'create') {
     if (!$service) {
         sendResponse('error', 'Jenis layanan tidak tersedia.', null, 404);
     }
+    $assetId = filter_var($input['asset_id'] ?? null, FILTER_VALIDATE_INT);
+    if ($assetId !== false && $assetId !== null && $assetId > 0) {
+        $assetCheck = $db->prepare('SELECT id FROM customer_assets WHERE id = :id AND customer_id = :customer_id');
+        $assetCheck->execute([':id' => $assetId, ':customer_id' => $user['id']]);
+        if ($assetCheck->fetchColumn() === false) {
+            sendResponse('error', 'Aset pelanggan tidak ditemukan.', null, 404);
+        }
+    } else {
+        $assetId = null;
+    }
+    $voucherCodeInput = trim((string)($input['voucher_code'] ?? ''));
+    $baseFee = (float)$service['base_fee'];
+    $voucherRow = null;
+    $discountAmount = 0.0;
+    if ($voucherCodeInput !== '') {
+        $voucherErr = null;
+        $validated = serfixValidateVoucher($db, $voucherCodeInput, $baseFee, $voucherErr);
+        if ($validated === null) {
+            sendResponse('error', $voucherErr ?? 'Kode voucher tidak valid.', null, 400);
+        }
+        $voucherRow = $validated['voucher'];
+        $discountAmount = $validated['discount'];
+    }
+    $initialEstimate = max(0.0, $baseFee - $discountAmount);
     $db->beginTransaction();
     try {
+        if ($voucherRow !== null) {
+            $lockedVoucher = $db->prepare(
+                'SELECT id, usage_limit, used_count FROM promo_vouchers WHERE id = :id FOR UPDATE'
+            );
+            $lockedVoucher->execute([':id' => (int)$voucherRow['id']]);
+            $locked = $lockedVoucher->fetch(PDO::FETCH_ASSOC);
+            if (!$locked || ($locked['usage_limit'] !== null && (int)$locked['used_count'] >= (int)$locked['usage_limit'])) {
+                $db->rollBack();
+                sendResponse('error', 'Kuota voucher sudah habis.', null, 409);
+            }
+        }
         $stmt = $db->prepare(
             'INSERT INTO service_requests
-             (customer_id, category_id, device_name, issue_description, service_address,
-              service_area, requested_at, duration_minutes, estimate_amount)
-             VALUES (:customer_id, :category_id, :device_name, :issue, :address,
-                     :area, :requested_at, :duration, :estimate)'
+             (customer_id, category_id, asset_id, device_name, issue_description, service_address,
+              service_area, requested_at, duration_minutes, estimate_amount, voucher_code, discount_amount)
+             VALUES (:customer_id, :category_id, :asset_id, :device_name, :issue, :address,
+                     :area, :requested_at, :duration, :estimate, :voucher_code, :discount_amount)'
         );
         $stmt->execute([
             ':customer_id' => $user['id'],
             ':category_id' => $categoryId,
+            ':asset_id' => $assetId,
             ':device_name' => $deviceName,
             ':issue' => $issue,
             ':address' => $address,
             ':area' => $area,
             ':requested_at' => $requestedAt,
             ':duration' => (int)$service['default_duration_minutes'],
-            ':estimate' => $service['base_fee'],
+            ':estimate' => $initialEstimate,
+            ':voucher_code' => $voucherRow !== null ? $voucherRow['code'] : null,
+            ':discount_amount' => $discountAmount,
         ]);
         $id = (int)$db->lastInsertId();
+        if ($voucherRow !== null) {
+            $db->prepare(
+                'INSERT INTO voucher_usages (voucher_id, customer_id, service_request_id, discount_amount)
+                 VALUES (:voucher_id, :customer_id, :request_id, :discount)'
+            )->execute([
+                ':voucher_id' => (int)$voucherRow['id'],
+                ':customer_id' => $user['id'],
+                ':request_id' => $id,
+                ':discount' => $discountAmount,
+            ]);
+            $db->prepare('UPDATE promo_vouchers SET used_count = used_count + 1 WHERE id = :id')
+               ->execute([':id' => (int)$voucherRow['id']]);
+        }
         request_add_event($db, $id, $user['id'], 'requested', 'Pengajuan servis dibuat.');
         notifyUsers($db, staffUserIds($db), $id, 'Pengajuan servis baru',
             sprintf('#%d %s di %s menunggu penugasan teknisi.', $id, $deviceName, $area), 'request');

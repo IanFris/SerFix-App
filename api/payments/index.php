@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
 require_once __DIR__ . '/../helpers/rate_limit.php';
 require_once __DIR__ . '/../helpers/notifications.php';
+require_once __DIR__ . '/../helpers/rewards.php';
 
 $db = (new Database())->getConnection();
 $user = requireUserRole($db, ['customer', 'admin', 'manager']);
@@ -235,6 +236,39 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
     }
 }
 
+if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true)) {
+    $paymentId = filter_var($input['payment_id'] ?? null, FILTER_VALIDATE_INT);
+    $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+    $reference = mb_substr(trim((string)($input['reference'] ?? '')), 0, 160);
+    if ($paymentId === false || $paymentId === null || $paymentId < 1 || $amount === false || $amount <= 0) {
+        sendResponse('error', 'Pembayaran atau jumlah refund tidak valid.', null, 400);
+    }
+    $db->beginTransaction();
+    try {
+        $payment = $db->prepare('SELECT id, amount, status, customer_id, service_request_id
+                                 FROM payments WHERE id=:id FOR UPDATE');
+        $payment->execute([':id' => $paymentId]);
+        $row = $payment->fetch(PDO::FETCH_ASSOC);
+        if (!$row || $row['status'] !== 'paid' || $amount > (float)$row['amount']) {
+            $db->rollBack();
+            sendResponse('error', 'Pembayaran tidak memenuhi syarat refund.', null, 409);
+        }
+        $db->prepare('INSERT INTO refunds (payment_id,amount,reference,status,processed_by)
+                      VALUES (:payment_id,:amount,:reference,"pending",:processor)')
+           ->execute([':payment_id' => $paymentId, ':amount' => $amount,
+                      ':reference' => $reference, ':processor' => $user['id']]);
+        $db->prepare('UPDATE payments SET status="refunded" WHERE id=:id')
+           ->execute([':id' => $paymentId]);
+        notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'], 'Refund diproses',
+            sprintf('Refund Rp%s sedang diproses.', number_format((float)$amount, 0, ',', '.')), 'payment');
+        $db->commit();
+        sendResponse('success', 'Refund dicatat untuk diproses.', null, 201);
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) $db->rollBack();
+        sendResponse('error', 'Refund gagal dicatat.', null, 500);
+    }
+}
+
 if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true)) {
     $paymentId = filter_var($input['payment_id'] ?? null, FILTER_VALIDATE_INT);
     $decision = $input['decision'] ?? '';
@@ -242,43 +276,10 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
         !in_array($decision, ['paid', 'rejected'], true)) {
         sendResponse('error', 'Pembayaran dan keputusan verifikasi tidak valid.', null, 400);
     }
-
-    if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true)) {
-        $paymentId = filter_var($input['payment_id'] ?? null, FILTER_VALIDATE_INT);
-        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
-        $reference = mb_substr(trim((string)($input['reference'] ?? '')), 0, 160);
-        if ($paymentId === false || $paymentId < 1 || $amount === false || $amount <= 0) {
-            sendResponse('error', 'Pembayaran atau jumlah refund tidak valid.', null, 400);
-        }
-        $db->beginTransaction();
-        try {
-            $payment = $db->prepare('SELECT id, amount, status, customer_id, service_request_id
-                                     FROM payments WHERE id=:id FOR UPDATE');
-            $payment->execute([':id' => $paymentId]);
-            $row = $payment->fetch(PDO::FETCH_ASSOC);
-            if (!$row || $row['status'] !== 'paid' || $amount > (float)$row['amount']) {
-                $db->rollBack();
-                sendResponse('error', 'Pembayaran tidak memenuhi syarat refund.', null, 409);
-            }
-            $db->prepare('INSERT INTO refunds (payment_id,amount,reference,status,processed_by)
-                          VALUES (:payment_id,:amount,:reference,"pending",:processor)')
-               ->execute([':payment_id' => $paymentId, ':amount' => $amount,
-                          ':reference' => $reference, ':processor' => $user['id']]);
-            $db->prepare('UPDATE payments SET status="refunded" WHERE id=:id')
-               ->execute([':id' => $paymentId]);
-            notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'], 'Refund diproses',
-                sprintf('Refund Rp%s sedang diproses.', number_format((float)$amount, 0, ',', '.')), 'payment');
-            $db->commit();
-            sendResponse('success', 'Refund dicatat untuk diproses.', null, 201);
-        } catch (Throwable $exception) {
-            if ($db->inTransaction()) $db->rollBack();
-            sendResponse('error', 'Refund gagal dicatat.', null, 500);
-        }
-    }
     $db->beginTransaction();
     try {
         $payment = $db->prepare(
-            'SELECT id, service_request_id, customer_id, status FROM payments WHERE id = :id FOR UPDATE'
+            'SELECT id, service_request_id, customer_id, amount, status FROM payments WHERE id = :id FOR UPDATE'
         );
         $payment->execute([':id' => $paymentId]);
         $row = $payment->fetch(PDO::FETCH_ASSOC);
@@ -296,6 +297,9 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
             ':paid_status' => $decision,
             ':id' => $paymentId,
         ]);
+        if ($decision === 'paid') {
+            serfixAwardLoyaltyAndReferral($db, (int)$row['customer_id'], (int)$row['service_request_id'], (float)$row['amount']);
+        }
         $db->prepare(
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
              VALUES (:request_id, :actor_id, :event_type, :description)'

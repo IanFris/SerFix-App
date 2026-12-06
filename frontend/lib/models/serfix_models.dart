@@ -58,6 +58,7 @@ class ServiceCategory {
     required this.baseFee,
     required this.durationMinutes,
     required this.warrantyMonths,
+    this.isActive = true,
   });
 
   final int id;
@@ -66,6 +67,7 @@ class ServiceCategory {
   final double baseFee;
   final int durationMinutes;
   final int warrantyMonths;
+  final bool isActive;
 
   factory ServiceCategory.fromJson(Map<String, dynamic> json) =>
       ServiceCategory(
@@ -75,6 +77,9 @@ class ServiceCategory {
         baseFee: _doubleOr(json['base_fee'], 0),
         durationMinutes: _intOr(json['default_duration_minutes'], 120),
         warrantyMonths: _intOr(json['warranty_months'], 0),
+        isActive: json['is_active'] == null
+            ? true
+            : ('${json['is_active']}' == '1' || json['is_active'] == true),
       );
 
   Map<String, dynamic> toJson() => {
@@ -171,6 +176,11 @@ class SerfixRequest {
     this.estimateApproved = false,
     this.trackingStatus,
     this.trackingEtaMinutes,
+    this.events = const [],
+    this.payments = const [],
+    this.assetId,
+    this.voucherCode,
+    this.discountAmount = 0,
   });
 
   final int id;
@@ -201,9 +211,16 @@ class SerfixRequest {
   /// Status perjalanan teknisi: not_started, heading, arrived, working, completed.
   final String? trackingStatus;
   final int? trackingEtaMinutes;
+  final List<Map<String, dynamic>> events;
+  final List<Map<String, dynamic>> payments;
+  final int? assetId;
+  final String? voucherCode;
+  final double discountAmount;
 
   factory SerfixRequest.fromJson(Map<String, dynamic> json) {
     final partsJson = json['parts'];
+    final eventsJson = json['events'];
+    final paymentsJson = json['payments'];
     final rawStatus = json['status'] as String? ?? 'requested';
     return SerfixRequest(
       id: _requiredInt(json['id'], 'id'),
@@ -249,6 +266,17 @@ class SerfixRequest {
       trackingEtaMinutes: json['tracking_eta_minutes'] == null
           ? null
           : _intOr(json['tracking_eta_minutes'], 0),
+      events: eventsJson is List
+          ? eventsJson.whereType<Map>().map(Map<String, dynamic>.from).toList()
+          : const [],
+      payments: paymentsJson is List
+          ? paymentsJson.whereType<Map>().map(Map<String, dynamic>.from).toList()
+          : const [],
+      assetId: json['asset_id'] == null
+          ? null
+          : _intOr(json['asset_id'], 0),
+      voucherCode: json['voucher_code'] as String?,
+      discountAmount: _doubleOr(json['discount_amount'], 0),
     );
   }
 
@@ -286,5 +314,8 @@ class SerfixRequest {
         'estimate_approved_at': estimateApproved ? scheduledAt.toIso8601String() : null,
         'tracking_status': trackingStatus,
         'tracking_eta_minutes': trackingEtaMinutes,
+        'asset_id': assetId,
+        'voucher_code': voucherCode,
+        'discount_amount': discountAmount,
       };
 }

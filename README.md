@@ -32,7 +32,8 @@ frontend/             Aplikasi mobile Flutter
 8. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
 9. Impor `database/migrations/006_serfix_rate_limits.sql` untuk rate limit registrasi, OTP reset password, dan pembuatan pembayaran.
 10. Impor `database/migrations/007_serfix_realtime_notifications.sql` untuk kategori notifikasi dan indeks sinkronisasi real-time.
-11. Buat login untuk panel web admin dari terminal di folder proyek:
+11. Impor `database/migrations/008_serfix_feature_integrations.sql` untuk menautkan aset pelanggan dan kode voucher/diskon pada pengajuan servis.
+12. Buat login untuk panel web admin dari terminal di folder proyek:
 
    ```powershell
    php api\admin\create_admin.php

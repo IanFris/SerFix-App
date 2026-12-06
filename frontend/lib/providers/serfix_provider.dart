@@ -355,6 +355,8 @@ class SerfixProvider extends ChangeNotifier {
     required String address,
     required String area,
     required DateTime scheduledAt,
+    int? assetId,
+    String? voucherCode,
   }) async {
     final id = await ApiService.createServiceRequest(
       categoryId: categoryId,
@@ -363,6 +365,8 @@ class SerfixProvider extends ChangeNotifier {
       address: address,
       area: area,
       scheduledAt: scheduledAt,
+      assetId: assetId,
+      voucherCode: voucherCode,
     );
     await refresh();
     return id;
@@ -474,6 +478,23 @@ class SerfixProvider extends ChangeNotifier {
       role: role,
       area: area,
       phone: phone,
+      skills: skills,
+    );
+    await refresh();
+  }
+
+  Future<void> updateTechnician({
+    required int id,
+    required String area,
+    required String phone,
+    required bool isAvailable,
+    required List<int> skills,
+  }) async {
+    await ApiService.updateTechnician(
+      id: id,
+      area: area,
+      phone: phone,
+      isAvailable: isAvailable,
       skills: skills,
     );
     await refresh();
@@ -594,9 +615,18 @@ class SerfixProvider extends ChangeNotifier {
     await SessionService.savePushToken(token);
   }
 
+  Future<void> unregisterPushDevice() async {
+    final token = await SessionService.getPushToken();
+    if (token != null && token.isNotEmpty) {
+      await ApiService.unregisterPushDevice(token);
+      await SessionService.savePushToken('');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getAssets() => ApiService.getAssets();
 
   Future<void> saveAsset({
+    int? assetId,
     required String name,
     int? categoryId,
     String brand = '',
@@ -606,6 +636,7 @@ class SerfixProvider extends ChangeNotifier {
     String notes = '',
   }) async {
     await ApiService.saveAsset(
+      assetId: assetId,
       name: name,
       categoryId: categoryId,
       brand: brand,
@@ -616,6 +647,14 @@ class SerfixProvider extends ChangeNotifier {
     );
     await refresh();
   }
+
+  Future<void> deleteAsset(int assetId) async {
+    await ApiService.deleteAsset(assetId);
+    await refresh();
+  }
+
+  Future<List<Map<String, dynamic>>> getAssetHistory(int assetId) =>
+      ApiService.getAssetHistory(assetId);
 
   Future<Map<String, dynamic>?> getInvoice(int requestId) =>
       ApiService.getInvoice(requestId);
@@ -654,6 +693,40 @@ class SerfixProvider extends ChangeNotifier {
     required String password,
   }) =>
       ApiService.resetPassword(email: email, otp: otp, password: password);
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      ApiService.changePassword(
+          currentPassword: currentPassword, newPassword: newPassword);
+
+  Future<void> deleteAccount(String password) =>
+      ApiService.deleteAccount(password);
+
+  Future<List<ServiceCategory>> getAdminCatalog() =>
+      ApiService.getServiceCatalog(includeInactive: true);
+
+  Future<void> saveServiceCategory({
+    int? id,
+    required String name,
+    required String description,
+    required double baseFee,
+    required int durationMinutes,
+    required int warrantyMonths,
+    bool isActive = true,
+  }) async {
+    await ApiService.saveServiceCategory(
+      id: id,
+      name: name,
+      description: description,
+      baseFee: baseFee,
+      durationMinutes: durationMinutes,
+      warrantyMonths: warrantyMonths,
+      isActive: isActive,
+    );
+    await refresh();
+  }
 
   Future<List<Map<String, dynamic>>> getSlotAvailability({
     required String area,
@@ -715,9 +788,24 @@ class SerfixProvider extends ChangeNotifier {
     int? categoryId,
     String? area,
     String? search,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    int? limit,
+    int? offset,
   }) =>
       ApiService.getServiceRequests(
-          status: status, categoryId: categoryId, area: area, search: search);
+        status: status,
+        categoryId: categoryId,
+        area: area,
+        search: search,
+        dateFrom: dateFrom,
+        dateTo: dateTo,
+        limit: limit,
+        offset: offset,
+      );
+
+  Future<SerfixRequest> getRequestDetail(int requestId) =>
+      ApiService.getServiceRequestDetail(requestId);
 
   Future<Map<String, dynamic>> getProfile() => ApiService.getProfile();
   Future<void> saveProfile(String name, String phone, String emergencyPhone) =>
@@ -728,8 +816,16 @@ class SerfixProvider extends ChangeNotifier {
       ApiService.getAddresses();
   Future<void> saveAddress(Map<String, dynamic> address) =>
       ApiService.saveAddress(address);
+  Future<void> deleteAddress(int addressId) =>
+      ApiService.deleteAddress(addressId);
   Future<List<Map<String, dynamic>>> getVouchers() => ApiService.getVouchers();
+  Future<Map<String, dynamic>> validateVoucher(String code, double amount) =>
+      ApiService.validateVoucher(code, amount);
+  Future<void> saveVoucher(Map<String, dynamic> voucher) =>
+      ApiService.saveVoucher(voucher);
   Future<Map<String, dynamic>> getLoyalty() => ApiService.getLoyalty();
+  Future<Map<String, dynamic>> redeemLoyalty(int points) =>
+      ApiService.redeemLoyalty(points);
   Future<Map<String, dynamic>> getReferral() => ApiService.getReferral();
   Future<void> useReferral(String code) => ApiService.useReferral(code);
   Future<List<Map<String, dynamic>>> getSubscriptions() =>
@@ -744,6 +840,9 @@ class SerfixProvider extends ChangeNotifier {
           double refundAmount, String notes) =>
       ApiService.decideCancellation(
           cancellationId, decision, refundAmount, notes);
+  Future<List<Map<String, dynamic>>> getRefunds() => ApiService.getRefunds();
+  Future<void> processRefund(int refundId, String status, String reference) =>
+      ApiService.processRefund(refundId, status, reference);
   Future<List<Map<String, dynamic>>> getAttendance() =>
       ApiService.getAttendance();
   Future<void> attendanceCheckin({double? latitude, double? longitude}) =>
@@ -751,6 +850,45 @@ class SerfixProvider extends ChangeNotifier {
   Future<void> attendanceCheckout({double? latitude, double? longitude}) =>
       ApiService.attendanceCheckout(latitude: latitude, longitude: longitude);
   Future<List<Map<String, dynamic>>> getShifts() => ApiService.getShifts();
+  Future<void> saveShift({
+    required String name,
+    required String startsAt,
+    required String endsAt,
+    required List<String> days,
+    required int technicianId,
+    required String workDate,
+  }) =>
+      ApiService.saveShift(
+        name: name,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        days: days,
+        technicianId: technicianId,
+        workDate: workDate,
+      );
+  Future<Map<String, dynamic>?> getRoute(
+          {String date = '', int? technicianId}) =>
+      ApiService.getRoute(date: date, technicianId: technicianId);
+  Future<void> saveRoute({
+    required int technicianId,
+    required String routeDate,
+    required List<dynamic> sequence,
+    double? distanceKm,
+  }) =>
+      ApiService.saveRoute(
+        technicianId: technicianId,
+        routeDate: routeDate,
+        sequence: sequence,
+        distanceKm: distanceKm,
+      );
   Future<List<Map<String, dynamic>>> getAuditLogs() =>
       ApiService.getAuditLogs();
+  Future<List<Map<String, dynamic>>> getBackups() => ApiService.getBackups();
+  Future<Map<String, dynamic>> triggerBackup() => ApiService.triggerBackup();
+  Future<List<Map<String, dynamic>>> getReports(
+          {String from = '', String to = ''}) =>
+      ApiService.getReports(from: from, to: to);
+  Future<Map<String, dynamic>> exportReportsCsv(
+          {required String from, required String to}) =>
+      ApiService.exportReportsCsv(from: from, to: to);
 }

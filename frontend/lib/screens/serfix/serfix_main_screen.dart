@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:pdf/pdf.dart';
@@ -12,7 +13,9 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../core/constants/api_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/user.dart';
@@ -22,6 +25,8 @@ import '../../widgets/order_status.dart';
 import '../../widgets/serfix_components.dart';
 import '../../widgets/technician_profile.dart';
 import '../settings/settings_screen.dart';
+import 'customer_features_pages.dart';
+import 'staff_operations_pages.dart';
 
 /// Tab navigasi utama. Pelanggan memakai 4 tab (PRD 7.2-A):
 /// Beranda · Pesanan · Bantuan · Akun. Chat dan garansi pelanggan ada di
@@ -137,6 +142,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
 
   void _showIncomingNotifications(List<Map<String, dynamic>> items) {
     if (!mounted || items.isEmpty) return;
+    HapticFeedback.mediumImpact();
     final latest = items.first;
     final title = items.length == 1
         ? latest['title']?.toString() ?? 'Notifikasi baru'
@@ -346,58 +352,84 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
   }
 
   Future<void> _openNotifications(BuildContext context) async {
+    bool unreadOnly = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        minChildSize: 0.35,
-        maxChildSize: 0.95,
-        builder: (_, scrollController) => Consumer<SerfixProvider>(
-          // Consumer membuat daftar ikut diperbarui saat polling menemukan
-          // notifikasi baru selama sheet terbuka.
-          builder: (_, provider, __) {
-            final items = provider.notifications.take(50).toList();
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          provider.unreadCount > 0
-                              ? 'Notifikasi (${provider.unreadCount} baru)'
-                              : 'Notifikasi',
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          minChildSize: 0.35,
+          maxChildSize: 0.95,
+          builder: (_, scrollController) => Consumer<SerfixProvider>(
+            // Consumer membuat daftar ikut diperbarui saat polling menemukan
+            // notifikasi baru selama sheet terbuka.
+            builder: (_, provider, __) {
+              final allItems = provider.notifications.take(50).toList();
+              final items = unreadOnly
+                  ? allItems.where(SerfixProvider.isUnread).toList()
+                  : allItems;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            provider.unreadCount > 0
+                                ? 'Notifikasi (${provider.unreadCount} baru)'
+                                : 'Notifikasi',
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: provider.unreadCount == 0
-                            ? null
-                            : () async {
-                                try {
-                                  await provider.readNotifications();
-                                } catch (error) {
-                                  if (sheetContext.mounted) {
-                                    _message(sheetContext, error.toString(),
-                                        error: true);
+                        TextButton(
+                          onPressed: provider.unreadCount == 0
+                              ? null
+                              : () async {
+                                  try {
+                                    await provider.readNotifications();
+                                  } catch (error) {
+                                    if (sheetContext.mounted) {
+                                      _message(sheetContext, error.toString(),
+                                          error: true);
+                                    }
                                   }
-                                }
-                              },
-                        child: const Text('Tandai semua dibaca'),
-                      ),
-                    ],
-                  ),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const Center(child: Text('Belum ada notifikasi.'))
-                        : ListView.separated(
+                                },
+                          child: const Text('Tandai semua dibaca'),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: Text('Semua (${allItems.length})'),
+                          selected: !unreadOnly,
+                          onSelected: (_) =>
+                              setSheetState(() => unreadOnly = false),
+                        ),
+                        ChoiceChip(
+                          label: Text('Belum dibaca (${provider.unreadCount})'),
+                          selected: unreadOnly,
+                          onSelected: (_) =>
+                              setSheetState(() => unreadOnly = true),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: items.isEmpty
+                          ? Center(
+                              child: Text(unreadOnly
+                                  ? 'Tidak ada notifikasi yang belum dibaca.'
+                                  : 'Belum ada notifikasi.'))
+                          : ListView.separated(
                             controller: scrollController,
                             itemCount: items.length,
                             separatorBuilder: (_, __) =>
@@ -462,6 +494,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
           },
         ),
       ),
+    ),
     );
   }
 
@@ -1687,13 +1720,74 @@ class _RequestList extends StatefulWidget {
 }
 
 class _RequestListState extends State<_RequestList> {
+  static const _pageSize = 20;
+
   String _search = '';
   String _status = '';
+  int? _categoryId;
+  DateTimeRange? _dateRange;
+  int _visibleCount = _pageSize;
+  List<SerfixRequest>? _serverResults;
+  bool _loadingServer = false;
+  bool _hasMoreServer = false;
+
+  Future<void> _fetchFiltered({bool append = false}) async {
+    final provider = context.read<SerfixProvider>();
+    setState(() => _loadingServer = true);
+    try {
+      final offset = append ? (_serverResults?.length ?? 0) : 0;
+      final fetched = await provider.searchRequests(
+        categoryId: _categoryId,
+        search: _search.trim().isEmpty ? null : _search.trim(),
+        dateFrom: _dateRange?.start,
+        dateTo: _dateRange?.end,
+        limit: _pageSize,
+        offset: offset,
+      );
+      if (!mounted) return;
+      setState(() {
+        _serverResults =
+            append ? [...?_serverResults, ...fetched] : fetched;
+        _hasMoreServer = fetched.length >= _pageSize;
+      });
+    } catch (error) {
+      if (mounted) _message(context, error.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _loadingServer = false);
+    }
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 2),
+      initialDateRange: _dateRange,
+    );
+    if (picked != null && mounted) {
+      setState(() => _dateRange = picked);
+      await _fetchFiltered();
+    }
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _search = '';
+      _status = '';
+      _categoryId = null;
+      _dateRange = null;
+      _serverResults = null;
+      _visibleCount = _pageSize;
+      _hasMoreServer = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SerfixProvider>();
-    var requests = provider.requests.where((request) {
+    final source = _serverResults ?? provider.requests;
+    var requests = source.where((request) {
       final query = _search.toLowerCase();
       final matchesSearch = query.isEmpty ||
           request.service.toLowerCase().contains(query) ||
@@ -1702,10 +1796,24 @@ class _RequestListState extends State<_RequestList> {
           request.id.toString().contains(query);
       final matchesStatus =
           _status.isEmpty || orderStatusFilterKey(request) == _status;
-      return matchesSearch && matchesStatus;
+      final matchesCategory =
+          _categoryId == null || request.categoryId == _categoryId;
+      return matchesSearch && matchesStatus && matchesCategory;
     }).toList();
+    final displayed = _serverResults != null
+        ? requests
+        : requests.take(_visibleCount).toList();
+    final canLoadMore = _serverResults != null
+        ? _hasMoreServer
+        : requests.length > _visibleCount;
     return RefreshIndicator(
-      onRefresh: provider.refresh,
+      onRefresh: () async {
+        if (_serverResults != null) {
+          await _fetchFiltered();
+        } else {
+          await provider.refresh();
+        }
+      },
       child: ListView(
         // Ruang bawah ekstra agar tombol pada kartu terakhir tidak tertutup
         // tombol "Ajukan servis" (FAB).
@@ -1742,37 +1850,95 @@ class _RequestListState extends State<_RequestList> {
             ],
             onChanged: (value) => setState(() => _status = value ?? ''),
           ),
+          const SizedBox(height: 10),
+          if (provider.categories.isNotEmpty)
+            DropdownButtonFormField<int?>(
+              initialValue: _categoryId,
+              decoration: const InputDecoration(labelText: 'Filter kategori'),
+              items: [
+                const DropdownMenuItem<int?>(
+                    value: null, child: Text('Semua kategori')),
+                for (final cat in provider.categories)
+                  DropdownMenuItem<int?>(value: cat.id, child: Text(cat.name)),
+              ],
+              onChanged: (value) {
+                setState(() => _categoryId = value);
+                if (_dateRange != null || value != null) {
+                  _fetchFiltered();
+                } else {
+                  setState(() => _serverResults = null);
+                }
+              },
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _pickDateRange,
+                icon: const Icon(Icons.date_range_outlined, size: 18),
+                label: Text(_dateRange == null
+                    ? 'Rentang tanggal'
+                    : '${_date(_dateRange!.start)} – ${_date(_dateRange!.end)}'),
+              ),
+              if (_dateRange != null ||
+                  _categoryId != null ||
+                  _status.isNotEmpty ||
+                  _search.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _clearFilters,
+                  icon: const Icon(Icons.clear, size: 18),
+                  label: const Text('Reset filter'),
+                ),
+            ],
+          ),
+          if (_loadingServer) const LinearProgressIndicator(),
           const SizedBox(height: 14),
-          if (requests.isEmpty)
+          if (displayed.isEmpty)
             SerfixEmptyState(
-              title: provider.requests.isEmpty
+              title: source.isEmpty
                   ? 'Belum ada pengajuan'
                   : 'Tidak ada yang cocok',
-              message: provider.requests.isEmpty
+              message: source.isEmpty
                   ? (provider.role == SerfixRole.customer
                       ? 'Pilih layanan, lihat estimasi biaya, lalu atur jadwal '
                           'kedatangan teknisi.'
                       : 'Pengajuan servis akan tampil di sini setelah dibuat.')
-                  : 'Ubah pencarian atau status untuk melihat pengajuan lain.',
-              actionLabel: provider.requests.isEmpty
+                  : 'Ubah pencarian atau filter untuk melihat pengajuan lain.',
+              actionLabel: source.isEmpty
                   ? (provider.role == SerfixRole.customer
                       ? 'Pesan layanan'
                       : null)
                   : 'Hapus filter',
-              onAction: provider.requests.isEmpty
+              onAction: source.isEmpty
                   ? (provider.role == SerfixRole.customer
                       ? () => _showRequestForm(context)
                       : null)
-                  : () => setState(() {
-                        _search = '';
-                        _status = '';
-                      }),
+                  : _clearFilters,
             )
-          else
-            ...requests.map((request) => Padding(
+          else ...[
+            ...displayed.map((request) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _RequestCard(request: request, detailed: true),
                 )),
+            if (canLoadMore)
+              Center(
+                child: OutlinedButton.icon(
+                  onPressed: _loadingServer
+                      ? null
+                      : () {
+                          if (_serverResults != null) {
+                            _fetchFiltered(append: true);
+                          } else {
+                            setState(() => _visibleCount += _pageSize);
+                          }
+                        },
+                  icon: const Icon(Icons.expand_more),
+                  label: const Text('Muat lebih banyak'),
+                ),
+              ),
+          ],
         ],
       ),
     );
@@ -1978,6 +2144,11 @@ class _RequestCard extends StatelessWidget {
       label: const Text('Chat'),
     ));
     actions.add(OutlinedButton.icon(
+      onPressed: () => _openTimelineDetail(context, provider, request),
+      icon: const Icon(Icons.timeline_outlined, size: 17),
+      label: const Text('Riwayat'),
+    ));
+    actions.add(OutlinedButton.icon(
       onPressed: () => _openAttachments(context, provider, request),
       icon: const Icon(Icons.attach_file, size: 17),
       label: const Text('Lampiran'),
@@ -1990,15 +2161,16 @@ class _RequestCard extends StatelessWidget {
         label: const Text('Tugaskan teknisi'),
       ));
     }
+    if (request.status == ServiceRequestStatus.requested ||
+        request.status == ServiceRequestStatus.assigned ||
+        request.status == ServiceRequestStatus.waitingApproval) {
+      actions.add(OutlinedButton.icon(
+        onPressed: () => _reschedule(context, provider, request),
+        icon: const Icon(Icons.edit_calendar_outlined, size: 17),
+        label: const Text('Jadwal'),
+      ));
+    }
     if (role == SerfixRole.customer) {
-      if (request.status == ServiceRequestStatus.requested ||
-          request.status == ServiceRequestStatus.assigned) {
-        actions.add(OutlinedButton.icon(
-          onPressed: () => _reschedule(context, provider, request),
-          icon: const Icon(Icons.edit_calendar_outlined, size: 17),
-          label: const Text('Ubah jadwal'),
-        ));
-      }
       if (request.status != ServiceRequestStatus.requested &&
           request.status != ServiceRequestStatus.cancelled) {
         actions.add(OutlinedButton.icon(
@@ -2019,9 +2191,10 @@ class _RequestCard extends StatelessWidget {
       }
       if (request.status == ServiceRequestStatus.requested ||
           request.status == ServiceRequestStatus.assigned ||
-          request.status == ServiceRequestStatus.waitingApproval) {
+          request.status == ServiceRequestStatus.waitingApproval ||
+          request.status == ServiceRequestStatus.inProgress) {
         actions.add(TextButton.icon(
-          onPressed: () => _confirmCancel(context, provider, request.id),
+          onPressed: () => _confirmCancel(context, provider, request),
           icon: const Icon(Icons.cancel_outlined, size: 17),
           label: const Text('Batalkan'),
         ));
@@ -2138,15 +2311,161 @@ class _RequestCard extends StatelessWidget {
     }
   }
 
-  Future<void> _openAttachments(BuildContext context, SerfixProvider provider,
+  Future<void> _openTimelineDetail(BuildContext context, SerfixProvider provider,
       SerfixRequest request) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        builder: (sheetContext, scrollController) => FutureBuilder<SerfixRequest>(
+          future: provider.getRequestDetail(request.id),
+          builder: (_, snapshot) {
+            final detail = snapshot.data ?? request;
+            final status = orderStatusOf(detail, viewer: provider.role);
+            final events = detail.events;
+            return ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.all(AppSpacing.x4),
+              children: [
+                Text(
+                  'Detail & Riwayat #${detail.id}',
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
+                ),
+                const SizedBox(height: AppSpacing.x1),
+                Text(
+                  '${detail.service} · ${detail.device}',
+                  style: Theme.of(sheetContext).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.x4),
+                OrderTimeline(status: status),
+                const Divider(height: AppSpacing.x6),
+                const _SectionHeading(title: 'Log aktivitas'),
+                const SizedBox(height: AppSpacing.x2),
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpacing.x4),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (snapshot.hasError)
+                  Text('Gagal memuat log: ${snapshot.error}')
+                else if (events.isEmpty)
+                  const Text('Belum ada catatan aktivitas.')
+                else
+                  ...events.map((event) {
+                    final eventType = event['event_type']?.toString() ?? '';
+                    final createdAt =
+                        DateTime.tryParse(event['created_at']?.toString() ?? '');
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(_eventIcon(eventType),
+                          color: AppColors.primary, size: 20),
+                      title: Text(event['description']?.toString() ?? ''),
+                      subtitle: createdAt == null
+                          ? null
+                          : Text(_dateTime(createdAt.toLocal())),
+                    );
+                  }),
+                if (detail.parts.isNotEmpty) ...[
+                  const Divider(height: AppSpacing.x6),
+                  const _SectionHeading(title: 'Rincian sparepart'),
+                  const SizedBox(height: AppSpacing.x2),
+                  ...detail.parts.map((part) {
+                    final qty = int.tryParse('${part['quantity']}') ?? 1;
+                    final price = double.tryParse('${part['unit_price']}') ?? 0;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text('${part['name']} (x$qty)'),
+                      trailing: Text(_money(price * qty)),
+                    );
+                  }),
+                ],
+                if (detail.payments.isNotEmpty) ...[
+                  const Divider(height: AppSpacing.x6),
+                  const _SectionHeading(title: 'Riwayat pembayaran'),
+                  const SizedBox(height: AppSpacing.x2),
+                  ...detail.payments.map((payment) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: const Icon(Icons.payments_outlined, size: 20),
+                        title: Text(
+                            '${_money(num.tryParse('${payment['amount']}') ?? 0)} · ${payment['method']}'),
+                        subtitle: Text(
+                            'Status: ${payment['status']}${payment['reference'] != null ? ' · Ref: ${payment['reference']}' : ''}'),
+                      )),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  IconData _eventIcon(String type) => switch (type) {
+        'requested' => Icons.add_circle_outline,
+        'assigned' => Icons.engineering_outlined,
+        'work_started' => Icons.play_circle_outline,
+        'estimate_updated' || 'estimate_approved' => Icons.request_quote_outlined,
+        'completed' => Icons.task_alt_outlined,
+        'cancelled' => Icons.cancel_outlined,
+        'payment_pending' || 'payment_paid' || 'payment_rejected' =>
+          Icons.payments_outlined,
+        'reschedule_proposed' || 'reschedule_approved' =>
+          Icons.event_repeat_outlined,
+        _ => Icons.history,
+      };
+
+  Future<void> _openAttachments(BuildContext context, SerfixProvider provider,
+      SerfixRequest request) async {
+    String selectedKind =
+        provider.role == SerfixRole.customer ? 'damage' : 'repair';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => StatefulBuilder(
         builder: (sheetContext, setSheetState) {
           final files = Future<List<Map<String, dynamic>>>(
               () => provider.getAttachments(request.id));
+          Future<void> uploadPickedImage(ImageSource source) async {
+            final picked = await ImagePicker()
+                .pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+            if (picked == null) return;
+            final bytes = await picked.readAsBytes();
+            await provider.uploadAttachment(
+              requestId: request.id,
+              kind: selectedKind,
+              fileName: picked.name,
+              base64: base64Encode(bytes),
+            );
+            setSheetState(() {});
+            if (sheetContext.mounted) {
+              _message(sheetContext, 'Lampiran berhasil diunggah.');
+            }
+          }
+
+          Future<void> uploadSignature() async {
+            final bytes = await _openSignaturePad(sheetContext);
+            if (bytes == null) return;
+            await provider.uploadAttachment(
+              requestId: request.id,
+              kind: 'signature',
+              fileName: 'signature-${request.id}.png',
+              base64: base64Encode(bytes),
+            );
+            setSheetState(() {});
+            if (sheetContext.mounted) {
+              _message(sheetContext, 'Tanda tangan berhasil disimpan.');
+            }
+          }
+
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(18),
@@ -2168,49 +2487,98 @@ class _RequestCard extends StatelessWidget {
                         );
                       }
                       if (snapshot.data!.isEmpty) {
-                        return const Text('Belum ada lampiran.');
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text('Belum ada lampiran.'),
+                        );
                       }
                       return SizedBox(
-                        height: 180,
+                        height: 220,
                         child: ListView(
-                          children: snapshot.data!
-                              .map((item) => ListTile(
-                                    leading: const Icon(Icons.image_outlined),
-                                    title: Text(
-                                        item['file_name']?.toString() ?? ''),
-                                    subtitle: Text(
-                                        '${item['kind']} · ${item['uploader_name']}'),
-                                  ))
-                              .toList(),
+                          children: snapshot.data!.map((item) {
+                            final path = item['file_path']?.toString() ?? '';
+                            final imageUrl = path.isEmpty
+                                ? ''
+                                : '${ApiConstants.baseUrl}/$path';
+                            final isImage = RegExp(r'\.(jpg|jpeg|png|webp|gif)$',
+                                    caseSensitive: false)
+                                .hasMatch(path);
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: isImage && imageUrl.isNotEmpty
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.network(
+                                        imageUrl,
+                                        width: 48,
+                                        height: 48,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const Icon(Icons.image_outlined),
+                                      ),
+                                    )
+                                  : Icon(item['kind'] == 'signature'
+                                      ? Icons.draw_outlined
+                                      : Icons.attach_file),
+                              title: Text(item['file_name']?.toString() ?? ''),
+                              subtitle: Text(
+                                  '${_attachmentKindLabel(item['kind']?.toString())} · ${item['uploader_name']}'),
+                              trailing: isImage && imageUrl.isNotEmpty
+                                  ? const Icon(Icons.zoom_in)
+                                  : null,
+                              onTap: isImage && imageUrl.isNotEmpty
+                                  ? () => _previewImage(
+                                        sheetContext,
+                                        imageUrl,
+                                        item['file_name']?.toString() ??
+                                            'Lampiran',
+                                      )
+                                  : null,
+                            );
+                          }).toList(),
                         ),
                       );
                     },
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        final picked = await ImagePicker()
-                            .pickImage(source: ImageSource.gallery);
-                        if (picked == null) return;
-                        final bytes = await picked.readAsBytes();
-                        await provider.uploadAttachment(
-                          requestId: request.id,
-                          kind: provider.role == SerfixRole.customer
-                              ? 'damage'
-                              : 'repair',
-                          fileName: picked.name,
-                          base64: base64Encode(bytes),
-                        );
-                        setSheetState(() {});
-                        if (sheetContext.mounted) {
-                          _message(sheetContext, 'Lampiran berhasil diunggah.');
-                        }
-                      },
-                      icon: const Icon(Icons.add_photo_alternate_outlined),
-                      label: const Text('Tambah foto bukti'),
-                    ),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedKind,
+                    decoration: const InputDecoration(labelText: 'Jenis bukti'),
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'damage', child: Text('Foto kerusakan')),
+                      DropdownMenuItem(
+                          value: 'repair', child: Text('Foto hasil perbaikan')),
+                      DropdownMenuItem(
+                          value: 'payment', child: Text('Bukti pembayaran')),
+                      DropdownMenuItem(value: 'other', child: Text('Lainnya')),
+                    ],
+                    onChanged: (value) =>
+                        setSheetState(() => selectedKind = value ?? 'other'),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () =>
+                            _run(sheetContext, () => uploadPickedImage(ImageSource.camera)),
+                        icon: const Icon(Icons.camera_alt_outlined),
+                        label: const Text('Kamera'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _run(sheetContext, () => uploadPickedImage(ImageSource.gallery)),
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: const Text('Galeri'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _run(sheetContext, uploadSignature),
+                        icon: const Icon(Icons.draw_outlined),
+                        label: const Text('Tanda tangan'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -2221,7 +2589,257 @@ class _RequestCard extends StatelessWidget {
     );
   }
 
+  String _attachmentKindLabel(String? kind) => switch (kind) {
+        'damage' => 'Kerusakan',
+        'repair' => 'Perbaikan',
+        'payment' => 'Bukti bayar',
+        'signature' => 'Tanda tangan',
+        _ => 'Lainnya',
+      };
+
+  Future<void> _previewImage(
+      BuildContext context, String url, String title) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              automaticallyImplyLeading: false,
+              actions: [
+                IconButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 460),
+              child: InteractiveViewer(
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text('Gambar tidak dapat dimuat.'),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<Uint8List?> _openSignaturePad(BuildContext context) async {
+    final strokes = <List<Offset>>[];
+    return showDialog<Uint8List>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setState) => AlertDialog(
+          title: const Text('Tanda tangan serah-terima'),
+          content: SizedBox(
+            width: 320,
+            height: 220,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.neutral300),
+              ),
+              child: GestureDetector(
+                onPanStart: (details) => setState(() {
+                  strokes.add([details.localPosition]);
+                }),
+                onPanUpdate: (details) => setState(() {
+                  if (strokes.isEmpty) strokes.add([]);
+                  strokes.last.add(details.localPosition);
+                }),
+                child: CustomPaint(
+                  painter: _SignaturePainter(strokes),
+                  size: const Size(320, 220),
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => setState(() => strokes.clear()),
+              child: const Text('Hapus'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: strokes.isEmpty
+                  ? null
+                  : () async {
+                      final recorder = ui.PictureRecorder();
+                      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 320, 220));
+                      canvas.drawRect(
+                        const Rect.fromLTWH(0, 0, 320, 220),
+                        Paint()..color = Colors.white,
+                      );
+                      _SignaturePainter(strokes)
+                          .paint(canvas, const Size(320, 220));
+                      final image = await recorder.endRecording().toImage(320, 220);
+                      final data =
+                          await image.toByteData(format: ui.ImageByteFormat.png);
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext, data?.buffer.asUint8List());
+                      }
+                    },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _reschedule(BuildContext context, SerfixProvider provider,
+      SerfixRequest request) async {
+    final currentUserId = context.read<AuthProvider>().currentUser?.id;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final future = provider.getReschedules(request.id);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.x4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Penjadwalan ulang #${request.id}',
+                          style: Theme.of(sheetContext).textTheme.titleLarge,
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () async {
+                          await _proposeNewSchedule(
+                              sheetContext, provider, request);
+                          setSheetState(() {});
+                        },
+                        icon: const Icon(Icons.edit_calendar_outlined, size: 16),
+                        label: const Text('Usulkan baru'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.x3),
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: future,
+                    builder: (_, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      final items = snapshot.data ?? [];
+                      if (items.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Text(
+                              'Belum ada usulan perubahan jadwal untuk pesanan ini.'),
+                        );
+                      }
+                      return ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 340),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => const Divider(),
+                          itemBuilder: (_, index) {
+                            final item = items[index];
+                            final id = int.tryParse('${item['id']}') ?? 0;
+                            final proposedBy =
+                                int.tryParse('${item['proposed_by']}') ?? 0;
+                            final status =
+                                item['status']?.toString() ?? 'pending';
+                            final canRespond = status == 'pending' &&
+                                currentUserId != null &&
+                                proposedBy != currentUserId;
+                            final when = DateTime.tryParse(
+                                item['proposed_at']?.toString() ?? '');
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.schedule_outlined),
+                                  title: Text(when == null
+                                      ? '${item['proposed_at']}'
+                                      : _dateTime(when.toLocal())),
+                                  subtitle: Text(
+                                    'Pengusul: ${item['proposer_name'] ?? 'Pengguna'} · Status: $status'
+                                    '${(item['reason']?.toString().isNotEmpty ?? false) ? '\nAlasan: ${item['reason']}' : ''}',
+                                  ),
+                                ),
+                                if (canRespond && id > 0)
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        onPressed: () async {
+                                          await _run(sheetContext, () async {
+                                            await provider.respondReschedule(
+                                              requestId: request.id,
+                                              proposalId: id,
+                                              decision: 'approved',
+                                            );
+                                            await provider.refresh();
+                                          });
+                                          setSheetState(() {});
+                                        },
+                                        icon: const Icon(Icons.check, size: 16),
+                                        label: const Text('Setujui'),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () async {
+                                          await _run(sheetContext, () async {
+                                            await provider.respondReschedule(
+                                              requestId: request.id,
+                                              proposalId: id,
+                                              decision: 'rejected',
+                                            );
+                                          });
+                                          setSheetState(() {});
+                                        },
+                                        icon: const Icon(Icons.close, size: 16),
+                                        label: const Text('Tolak'),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _proposeNewSchedule(BuildContext context, SerfixProvider provider,
       SerfixRequest request) async {
     final now = DateTime.now();
     final firstAvailableTime = now.add(const Duration(minutes: 5));
@@ -2248,17 +2866,44 @@ class _RequestCard extends StatelessWidget {
       _message(context, 'Pilih waktu setelah waktu saat ini.', error: true);
       return;
     }
-    try {
-      await provider.proposeReschedule(
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Alasan perubahan jadwal'),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Alasan (opsional)',
+            hintText: 'Contoh: Ada keperluan mendadak di jam sebelumnya',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Kirim usulan')),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      try {
+        await provider.proposeReschedule(
           requestId: request.id,
           scheduledAt: scheduled,
-          reason: 'Pelanggan mengusulkan jadwal baru.');
-      if (context.mounted) {
-        _message(context, 'Usulan jadwal dikirim untuk persetujuan.');
+          reason: reasonCtrl.text.trim(),
+        );
+        if (context.mounted) {
+          _message(context, 'Usulan jadwal dikirim untuk persetujuan.');
+        }
+      } catch (error) {
+        if (context.mounted) _message(context, error.toString(), error: true);
       }
-    } catch (error) {
-      if (context.mounted) _message(context, error.toString(), error: true);
     }
+    reasonCtrl.dispose();
   }
 
   Future<void> _showTracking(BuildContext context, SerfixProvider provider,
@@ -2373,10 +3018,36 @@ class _RequestCard extends StatelessWidget {
     }
   }
 
+  Future<Position?> _capturePosition() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return null;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return null;
+      }
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _updateTracking(BuildContext context, SerfixProvider provider,
       SerfixRequest request) async {
     String status = 'heading';
+    bool includeGps = true;
+    bool submitting = false;
     final etaController = TextEditingController(text: '30');
+    final noteController = TextEditingController();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2410,25 +3081,64 @@ class _RequestCard extends StatelessWidget {
                 decoration:
                     const InputDecoration(labelText: 'Estimasi tiba (menit)'),
               ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteController,
+                decoration: const InputDecoration(
+                    labelText: 'Catatan perjalanan (opsional)'),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeGps,
+                onChanged: (value) => setSheetState(() => includeGps = value),
+                title: const Text('Sertakan koordinat GPS saat ini'),
+                subtitle: const Text(
+                    'Menampilkan posisi Anda di peta pelanggan'),
+              ),
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: () async {
-                    await provider.updateTracking(
-                      requestId: request.id,
-                      status: status,
-                      etaMinutes: int.tryParse(etaController.text),
-                      note: status == 'arrived'
-                          ? 'Teknisi sudah tiba di lokasi.'
-                          : 'Teknisi memperbarui status perjalanan.',
-                    );
-                    if (sheetContext.mounted) Navigator.pop(sheetContext);
-                    if (context.mounted) {
-                      _message(context, 'Status lokasi diperbarui.');
-                    }
-                  },
-                  child: const Text('Simpan status'),
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          setSheetState(() => submitting = true);
+                          try {
+                            final position =
+                                includeGps ? await _capturePosition() : null;
+                            final customNote = noteController.text.trim();
+                            await provider.updateTracking(
+                              requestId: request.id,
+                              status: status,
+                              latitude: position?.latitude,
+                              longitude: position?.longitude,
+                              etaMinutes: int.tryParse(etaController.text),
+                              note: customNote.isNotEmpty
+                                  ? customNote
+                                  : (status == 'arrived'
+                                      ? 'Teknisi sudah tiba di lokasi.'
+                                      : 'Teknisi memperbarui status perjalanan.'),
+                            );
+                            if (sheetContext.mounted) Navigator.pop(sheetContext);
+                            if (context.mounted) {
+                              _message(
+                                context,
+                                position != null
+                                    ? 'Status & lokasi GPS diperbarui.'
+                                    : includeGps
+                                        ? 'Status diperbarui (GPS tidak tersedia).'
+                                        : 'Status lokasi diperbarui.',
+                              );
+                            }
+                          } catch (error) {
+                            if (sheetContext.mounted) {
+                              setSheetState(() => submitting = false);
+                              _message(sheetContext, error.toString(),
+                                  error: true);
+                            }
+                          }
+                        },
+                  child: Text(submitting ? 'Mengirim...' : 'Simpan status'),
                 ),
               ),
             ],
@@ -2437,6 +3147,7 @@ class _RequestCard extends StatelessWidget {
       ),
     );
     etaController.dispose();
+    noteController.dispose();
   }
 
   Future<void> _openReview(BuildContext context, SerfixProvider provider,
@@ -2498,9 +3209,15 @@ class _RequestCard extends StatelessWidget {
 }
 
 class _RequestFormSheet extends StatefulWidget {
-  const _RequestFormSheet({this.initialCategoryId});
+  const _RequestFormSheet({
+    this.initialCategoryId,
+    this.initialDeviceName,
+    this.initialAssetId,
+  });
 
   final int? initialCategoryId;
+  final String? initialDeviceName;
+  final int? initialAssetId;
 
   @override
   State<_RequestFormSheet> createState() => _RequestFormSheetState();
@@ -2512,7 +3229,9 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
   final _issue = TextEditingController();
   final _address = TextEditingController();
   final _area = TextEditingController();
+  final _voucherController = TextEditingController();
   int? _categoryId;
+  int? _assetId;
   late DateTime _selectedDate;
   TimeOfDay? _selectedTime;
   bool _saving = false;
@@ -2521,6 +3240,11 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
   Uint8List? _photoBytes;
   List<Map<String, dynamic>> _areas = [];
   List<Map<String, dynamic>> _addresses = [];
+  List<Map<String, dynamic>> _vouchers = [];
+  double _voucherDiscount = 0;
+  String? _appliedVoucherCode;
+  String? _voucherStatusMessage;
+  bool _checkingVoucher = false;
   // Jumlah teknisi tersedia per slot ("HH:mm"). null = belum/tidak tersedia,
   // sehingga form tetap bisa dipakai tanpa data ketersediaan.
   Map<String, int>? _availability;
@@ -2551,6 +3275,11 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     final categories = context.read<SerfixProvider>().categories;
     _categoryId = widget.initialCategoryId ??
         (categories.isEmpty ? null : categories.first.id);
+    _assetId = widget.initialAssetId;
+    if (widget.initialDeviceName != null &&
+        widget.initialDeviceName!.trim().isNotEmpty) {
+      _device.text = widget.initialDeviceName!.trim();
+    }
     _loadOptions();
   }
 
@@ -2571,6 +3300,10 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
         _useAddress(preferred.first);
       }
     } catch (_) {}
+    try {
+      final vouchers = await provider.getVouchers();
+      if (mounted) setState(() => _vouchers = vouchers);
+    } catch (_) {}
   }
 
   @override
@@ -2579,7 +3312,45 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
     _issue.dispose();
     _address.dispose();
     _area.dispose();
+    _voucherController.dispose();
     super.dispose();
+  }
+
+  Future<void> _applyVoucher(double baseFee) async {
+    final code = _voucherController.text.trim();
+    if (code.isEmpty) {
+      setState(() {
+        _appliedVoucherCode = null;
+        _voucherDiscount = 0;
+        _voucherStatusMessage = null;
+      });
+      return;
+    }
+    setState(() {
+      _checkingVoucher = true;
+      _voucherStatusMessage = null;
+    });
+    try {
+      final res =
+          await context.read<SerfixProvider>().validateVoucher(code, baseFee);
+      if (!mounted) return;
+      setState(() {
+        _appliedVoucherCode = res['code']?.toString() ?? code.toUpperCase();
+        _voucherDiscount =
+            double.tryParse('${res['discount_amount'] ?? 0}') ?? 0;
+        _voucherStatusMessage =
+            'Voucher $_appliedVoucherCode diterapkan (-${_money(_voucherDiscount)})';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _appliedVoucherCode = null;
+        _voucherDiscount = 0;
+        _voucherStatusMessage = error.toString();
+      });
+    } finally {
+      if (mounted) setState(() => _checkingVoucher = false);
+    }
   }
 
   ServiceCategory? _selectedCategory(List<ServiceCategory> categories) {
@@ -2999,6 +3770,66 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                     ),
                   ] else
                     _input(_area, 'Area layanan', 'Contoh: Surabaya'),
+
+                  const SizedBox(height: AppSpacing.x6),
+                  const _BookingStepHeading(
+                      number: 5, title: 'Voucher promo (opsional)'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _voucherController,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Kode voucher',
+                            hintText: 'Masukkan kode voucher',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.x2),
+                      FilledButton.tonal(
+                        onPressed: _checkingVoucher || category == null
+                            ? null
+                            : () => _applyVoucher(category.baseFee),
+                        child: Text(_checkingVoucher ? '...' : 'Cek'),
+                      ),
+                    ],
+                  ),
+                  if (_vouchers.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.x2),
+                    Wrap(
+                      spacing: AppSpacing.x2,
+                      runSpacing: AppSpacing.x2,
+                      children: [
+                        for (final v in _vouchers.take(4))
+                          ActionChip(
+                            avatar: const Icon(Icons.local_offer_outlined,
+                                size: 16),
+                            label: Text('${v['code']}'),
+                            onPressed: category == null
+                                ? null
+                                : () {
+                                    _voucherController.text =
+                                        '${v['code'] ?? ''}';
+                                    _applyVoucher(category.baseFee);
+                                  },
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (_voucherStatusMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.x2),
+                      child: Text(
+                        _voucherStatusMessage!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: _appliedVoucherCode != null
+                              ? AppColors.success
+                              : theme.colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -3030,9 +3861,16 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
                                   Text(
                                     category == null
                                         ? '-'
-                                        : _money(category.baseFee),
+                                        : _money((category.baseFee - _voucherDiscount)
+                                            .clamp(0, double.infinity)),
                                     style: theme.textTheme.titleLarge,
                                   ),
+                                  if (_voucherDiscount > 0)
+                                    Text(
+                                      'Hemat ${_money(_voucherDiscount)} ($_appliedVoucherCode)',
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                          color: AppColors.success),
+                                    ),
                                 ],
                               ),
                             ),
@@ -3137,6 +3975,8 @@ class _RequestFormSheetState extends State<_RequestFormSheet> {
         address: _address.text.trim(),
         area: _area.text.trim(),
         scheduledAt: scheduledAt,
+        assetId: _assetId,
+        voucherCode: _appliedVoucherCode,
       );
       if (!mounted) return;
       String? photoMessage;
@@ -3559,9 +4399,65 @@ class _AccountPage extends StatelessWidget {
         ),
         if (role == SerfixRole.technician) ...[
           const SizedBox(height: AppSpacing.x3),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.work_history_outlined,
+                  color: AppColors.primary),
+              title: const Text('Absensi, shift & rute harian'),
+              subtitle: const Text('Check-in/out GPS, jadwal shift, dan urutan kunjungan'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => const TechnicianOperationsPage()),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x3),
           _InventoryList(parts: provider.parts),
         ],
         if (role == SerfixRole.customer && user?.isGuest != true) ...[
+          const SizedBox(height: AppSpacing.x4),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.location_on_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Buku alamat tersimpan'),
+                  subtitle: const Text('Kelola alamat rumah/kantor & titik GPS'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const CustomerAddressesPage()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.loyalty_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Voucher, poin loyalty & referral'),
+                  subtitle: const Text('Tukar poin, lihat promo, dan kode referral'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const CustomerRewardsPage()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.event_repeat_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Langganan perawatan berkala'),
+                  subtitle: const Text('Jadwal cuci & perawatan rutin otomatis'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const CustomerSubscriptionsPage()),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: AppSpacing.x4),
           _AssetList(assets: provider.assets, categories: provider.categories),
         ],
@@ -3598,6 +4494,77 @@ class _AccountPage extends StatelessWidget {
             const SizedBox(height: AppSpacing.x4),
             _StaffList(staff: provider.staff, categories: provider.categories),
           ],
+          const SizedBox(height: AppSpacing.x4),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.confirmation_number_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Kelola voucher promo'),
+                  subtitle: const Text('Buat kode diskon nominal atau persentase'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AdminVouchersPage()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.cancel_schedule_send_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Pembatalan & refund'),
+                  subtitle:
+                      const Text('Tinjau pengajuan pembatalan dan proses refund'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const AdminCancellationsRefundsPage()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.groups_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Tenaga kerja, shift & rute'),
+                  subtitle: const Text(
+                      'Pantau absensi teknisi, atur shift dan rute harian'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const AdminWorkforcePage()),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.assessment_outlined,
+                      color: AppColors.primary),
+                  title: const Text('Laporan CSV, audit & backup'),
+                  subtitle: const Text(
+                      'Export laporan bulanan, log aktivitas, dan cadangan database'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const AdminAuditReportsPage()),
+                  ),
+                ),
+                if (role == SerfixRole.admin) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.category_outlined,
+                        color: AppColors.primary),
+                    title: const Text('Kelola katalog layanan'),
+                    subtitle: const Text(
+                        'Tambah/ubah kategori servis, tarif dasar, durasi & garansi'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                          builder: (_) => const AdminCatalogPage()),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
         const SizedBox(height: AppSpacing.x6),
         OutlinedButton.icon(
@@ -3780,18 +4747,28 @@ class _AssetList extends StatelessWidget {
   final List<Map<String, dynamic>> assets;
   final List<ServiceCategory> categories;
 
-  Future<void> _addAsset(BuildContext context) async {
+  Future<void> _saveAsset(BuildContext context,
+      {Map<String, dynamic>? existing}) async {
     final provider = context.read<SerfixProvider>();
-    final name = TextEditingController();
-    final brand = TextEditingController();
-    final model = TextEditingController();
-    final serial = TextEditingController();
-    int? categoryId;
+    final assetId = int.tryParse('${existing?['id']}');
+    final name =
+        TextEditingController(text: existing?['name']?.toString() ?? '');
+    final brand =
+        TextEditingController(text: existing?['brand']?.toString() ?? '');
+    final model =
+        TextEditingController(text: existing?['model']?.toString() ?? '');
+    final serial = TextEditingController(
+        text: existing?['serial_number']?.toString() ?? '');
+    final nextService = TextEditingController(
+        text: existing?['next_service_at']?.toString() ?? '');
+    int? categoryId = int.tryParse('${existing?['category_id']}');
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
-          title: const Text('Tambah aset/ perangkat'),
+          title: Text(existing == null
+              ? 'Tambah aset/ perangkat'
+              : 'Ubah aset/ perangkat'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3818,6 +4795,28 @@ class _AssetList extends StatelessWidget {
                       .toList(),
                   onChanged: (value) => setState(() => categoryId = value),
                 ),
+                TextField(
+                  controller: nextService,
+                  readOnly: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Jadwal servis berikutnya (opsional)',
+                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                  ),
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate:
+                          DateTime.tryParse(nextService.text) ?? now,
+                      firstDate: now.subtract(const Duration(days: 30)),
+                      lastDate: now.add(const Duration(days: 730)),
+                    );
+                    if (picked != null) {
+                      nextService.text =
+                          '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                    }
+                  },
+                ),
               ],
             ),
           ),
@@ -3836,21 +4835,91 @@ class _AssetList extends StatelessWidget {
       await _run(
           context,
           () => provider.saveAsset(
+                assetId: assetId,
                 name: name.text.trim(),
                 categoryId: categoryId,
                 brand: brand.text.trim(),
                 model: model.text.trim(),
                 serialNumber: serial.text.trim(),
+                nextServiceAt: nextService.text.trim(),
               ));
     }
     name.dispose();
     brand.dispose();
     model.dispose();
     serial.dispose();
+    nextService.dispose();
+  }
+
+  Future<void> _showAssetHistory(
+      BuildContext context, Map<String, dynamic> asset) async {
+    final assetId = int.tryParse('${asset['id']}') ?? 0;
+    if (assetId < 1) return;
+    final provider = context.read<SerfixProvider>();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.x4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Riwayat servis · ${asset['name']}',
+                  style: Theme.of(sheetContext).textTheme.titleMedium),
+              const SizedBox(height: AppSpacing.x3),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: provider.getAssetHistory(assetId),
+                builder: (_, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  final rows = snapshot.data ?? [];
+                  if (rows.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Text('Belum ada riwayat servis untuk perangkat ini.'),
+                    );
+                  }
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: rows
+                          .map((item) => ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.build_circle_outlined),
+                                title: Text(item['description']?.toString() ?? ''),
+                                subtitle:
+                                    Text(item['performed_at']?.toString() ?? ''),
+                                trailing: Text(_money(
+                                    num.tryParse('${item['cost']}') ?? 0)),
+                              ))
+                          .toList(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _isServiceDueSoon(Object? rawDate) {
+    final date = DateTime.tryParse(rawDate?.toString() ?? '');
+    if (date == null) return false;
+    return date.difference(DateTime.now()).inDays <= 7;
   }
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.read<SerfixProvider>();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -3862,7 +4931,7 @@ class _AssetList extends StatelessWidget {
                 const Expanded(child: _SectionHeading(title: 'Perangkat saya')),
                 IconButton(
                   tooltip: 'Tambah aset',
-                  onPressed: () => _addAsset(context),
+                  onPressed: () => _saveAsset(context),
                   icon: const Icon(Icons.add),
                 ),
               ],
@@ -3870,40 +4939,98 @@ class _AssetList extends StatelessWidget {
             if (assets.isEmpty)
               const Text('Belum ada perangkat yang didaftarkan.')
             else
-              ...assets.map((asset) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.devices_outlined),
-                    title: Text(asset['name']?.toString() ?? ''),
-                    subtitle: Text(
-                        '${asset['brand'] ?? ''} ${asset['model'] ?? ''} · '
-                        'Nomor seri: ${asset['serial_number']?.toString().isNotEmpty == true ? asset['serial_number'] : '-'} · '
-                        'Layanan berikutnya: ${asset['next_service_at'] ?? 'belum dijadwalkan'}'),
-                    trailing: IconButton(
-                      tooltip: 'Tampilkan QR aset',
-                      icon: const Icon(Icons.qr_code_2),
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text(asset['name']?.toString() ?? 'QR aset'),
-                          content: SizedBox(
-                            width: 220,
-                            height: 220,
-                            child: QrImageView(
-                              data:
-                                  'SERFIX-ASSET-${asset['id']}-${asset['serial_number'] ?? ''}',
-                              size: 220,
+              ...assets.map((asset) {
+                final id = int.tryParse('${asset['id']}') ?? 0;
+                final dueSoon = _isServiceDueSoon(asset['next_service_at']);
+                final label = [
+                  asset['name']?.toString() ?? '',
+                  asset['brand']?.toString() ?? '',
+                  asset['model']?.toString() ?? '',
+                ].where((e) => e.trim().isNotEmpty).join(' ');
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.devices_outlined),
+                      title: Row(
+                        children: [
+                          Expanded(child: Text(asset['name']?.toString() ?? '')),
+                          if (dueSoon)
+                            const Chip(
+                              label: Text('Perlu servis'),
+                              visualDensity: VisualDensity.compact,
                             ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('Tutup'),
-                            ),
-                          ],
-                        ),
+                        ],
+                      ),
+                      subtitle: Text(
+                          '${asset['brand'] ?? ''} ${asset['model'] ?? ''} · '
+                          'SN: ${asset['serial_number']?.toString().isNotEmpty == true ? asset['serial_number'] : '-'} · '
+                          'Jadwal: ${asset['next_service_at'] ?? 'belum diatur'}'),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          if (value == 'qr') {
+                            showDialog<void>(
+                              context: context,
+                              builder: (_) => AlertDialog(
+                                title:
+                                    Text(asset['name']?.toString() ?? 'QR aset'),
+                                content: SizedBox(
+                                  width: 220,
+                                  height: 220,
+                                  child: QrImageView(
+                                    data:
+                                        'SERFIX-ASSET-${asset['id']}-${asset['serial_number'] ?? ''}',
+                                    size: 220,
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('Tutup'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          } else if (value == 'edit') {
+                            _saveAsset(context, existing: asset);
+                          } else if (value == 'delete' && id > 0) {
+                            _run(context, () => provider.deleteAsset(id));
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'qr', child: Text('QR aset')),
+                          PopupMenuItem(value: 'edit', child: Text('Ubah aset')),
+                          PopupMenuItem(
+                              value: 'delete', child: Text('Hapus aset')),
+                        ],
                       ),
                     ),
-                  )),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _showRequestForm(
+                            context,
+                            initialCategoryId:
+                                int.tryParse('${asset['category_id']}'),
+                            initialDeviceName: label,
+                            initialAssetId: id > 0 ? id : null,
+                          ),
+                          icon: const Icon(Icons.handyman_outlined, size: 16),
+                          label: const Text('Pesan servis'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _showAssetHistory(context, asset),
+                          icon: const Icon(Icons.history, size: 16),
+                          label: const Text('Riwayat servis'),
+                        ),
+                      ],
+                    ),
+                    const Divider(),
+                  ],
+                );
+              }),
           ],
         ),
       ),
@@ -4092,14 +5219,28 @@ class _StaffList extends StatelessWidget {
             if (staff.isEmpty)
               const Text('Belum ada akun staf.')
             else
-              ...staff.map((member) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(_roleIcon(_roleFromString(
-                        member['role'] as String? ?? 'manager'))),
-                    title: Text(member['name'] as String? ?? ''),
-                    subtitle: Text(
-                        '${member['role']} · ${member['service_area'] ?? member['email']}'),
-                  )),
+              ...staff.map((member) {
+                final isTech = member['role'] == 'technician';
+                final available = '${member['is_available']}' != '0';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_roleIcon(_roleFromString(
+                      member['role'] as String? ?? 'manager'))),
+                  title: Text(member['name'] as String? ?? ''),
+                  subtitle: Text(
+                    '${member['role']} · ${member['service_area'] ?? member['email']}'
+                    '${isTech ? ' · ${available ? 'Aktif' : 'Nonaktif'}' : ''}',
+                  ),
+                  trailing: isTech
+                      ? IconButton(
+                          tooltip: 'Ubah teknisi',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () =>
+                              _editTechnician(context, member, categories),
+                        )
+                      : null,
+                );
+              }),
             const Text(
               'Peran pelanggan dibuat melalui registrasi; akun teknisi/admin/manajer dikelola di sini.',
               style: TextStyle(fontSize: 11, color: Color(0xFF72808C)),
@@ -4969,12 +6110,18 @@ class _MiniTag extends StatelessWidget {
 Future<void> _showRequestForm(
   BuildContext context, {
   int? initialCategoryId,
+  String? initialDeviceName,
+  int? initialAssetId,
 }) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _RequestFormSheet(initialCategoryId: initialCategoryId),
+      builder: (_) => _RequestFormSheet(
+        initialCategoryId: initialCategoryId,
+        initialDeviceName: initialDeviceName,
+        initialAssetId: initialAssetId,
+      ),
     );
 
 Future<void> _assign(
@@ -5009,13 +6156,36 @@ Future<void> _run(BuildContext context, Future<void> Function() action) async {
 Future<void> _confirmCancel(
   BuildContext context,
   SerfixProvider provider,
-  int requestId,
+  SerfixRequest request,
 ) async {
+  final directCancel = request.status == ServiceRequestStatus.requested;
+  final reasonCtrl = TextEditingController();
   final confirm = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('Batalkan pengajuan?'),
-      content: const Text('Pengajuan servis ini akan dibatalkan.'),
+      title: Text(directCancel
+          ? 'Batalkan pengajuan?'
+          : 'Ajukan pembatalan servis?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(directCancel
+              ? 'Pengajuan servis ini akan langsung dibatalkan.'
+              : 'Karena teknisi sudah ditugaskan/berjalan, pengajuan pembatalan akan ditinjau admin beserta perhitungan refund bila ada.'),
+          if (!directCancel) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Alasan pembatalan',
+                hintText: 'Jelaskan alasan pembatalan',
+              ),
+            ),
+          ],
+        ],
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
@@ -5023,14 +6193,25 @@ Future<void> _confirmCancel(
         ),
         FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Batalkan'),
+          child: Text(directCancel ? 'Batalkan' : 'Kirim pengajuan'),
         ),
       ],
     ),
   );
   if (confirm == true && context.mounted) {
-    await _run(context, () => provider.cancelRequest(requestId));
+    if (directCancel) {
+      await _run(context, () => provider.cancelRequest(request.id));
+    } else {
+      final reason = reasonCtrl.text.trim();
+      if (reason.isEmpty) {
+        _message(context, 'Alasan pembatalan wajib diisi.', error: true);
+      } else {
+        await _run(
+            context, () => provider.requestCancellation(request.id, reason));
+      }
+    }
   }
+  reasonCtrl.dispose();
 }
 
 Future<void> _confirmComplete(
@@ -5067,6 +6248,7 @@ Future<void> _pay(
   SerfixRequest request,
 ) async {
   String method = 'bank_transfer';
+  String gatewayProvider = 'qris';
   final reference = TextEditingController();
   final result = await showDialog<bool>(
     context: context,
@@ -5083,23 +6265,32 @@ Future<void> _pay(
               items: const [
                 DropdownMenuItem(
                     value: 'bank_transfer', child: Text('Transfer bank')),
-                DropdownMenuItem(value: 'qr', child: Text('QR')),
+                DropdownMenuItem(value: 'qr', child: Text('QRIS / Payment Gateway')),
                 DropdownMenuItem(value: 'cash', child: Text('Tunai')),
               ],
               onChanged: (value) => setState(() => method = value!),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: reference,
-              decoration: const InputDecoration(
-                labelText: 'Nomor referensi (opsional)',
+            if (method == 'qr') ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: gatewayProvider,
+                decoration: const InputDecoration(labelText: 'Provider Gateway'),
+                items: const [
+                  DropdownMenuItem(value: 'qris', child: Text('QRIS Statis / Referensi')),
+                  DropdownMenuItem(value: 'midtrans', child: Text('Midtrans Snap')),
+                  DropdownMenuItem(value: 'xendit', child: Text('Xendit Invoice')),
+                ],
+                onChanged: (value) => setState(() => gatewayProvider = value!),
               ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'QR adalah integrasi gateway/QRIS. Referensi dibuat otomatis jika dikosongkan.',
-              style: TextStyle(fontSize: 12),
-            ),
+            ] else ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: reference,
+                decoration: const InputDecoration(
+                  labelText: 'Nomor referensi (opsional)',
+                ),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -5119,34 +6310,82 @@ Future<void> _pay(
     if (method == 'qr') {
       await _run(context, () async {
         final transaction =
-            await provider.createGatewayPayment(request.id, 'qris');
+            await provider.createGatewayPayment(request.id, gatewayProvider);
         if (context.mounted) {
-          showDialog<void>(
+          final gatewayRef = transaction['gateway_reference']?.toString() ?? '';
+          final checkoutUrl = transaction['checkout_url']?.toString() ?? '';
+          final qrPayload = checkoutUrl.isNotEmpty ? checkoutUrl : gatewayRef;
+          await showDialog<void>(
             context: context,
-            builder: (_) => AlertDialog(
-              title: const Text('Pembayaran QRIS'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Referensi: ${transaction['gateway_reference']}'),
-                  Text(
-                      'Jumlah: ${_money((transaction['amount'] as num?)?.toDouble() ?? 0)}'),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Gateway siap menerima webhook pembayaran. Sambungkan provider QRIS nyata pada konfigurasi backend sebelum produksi.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ],
+            builder: (qrContext) => AlertDialog(
+              title: Text('Pembayaran ${gatewayProvider.toUpperCase()}'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (qrPayload.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: QrImageView(data: qrPayload, size: 180),
+                      ),
+                    const SizedBox(height: 12),
+                    Text('Referensi: $gatewayRef',
+                        textAlign: TextAlign.center),
+                    Text(
+                        'Jumlah: ${_money((transaction['amount'] as num?)?.toDouble() ?? 0)}'),
+                    if (checkoutUrl.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        checkoutUrl,
+                        style: const TextStyle(fontSize: 12),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: checkoutUrl));
+                              _message(qrContext, 'Link checkout disalin.');
+                            },
+                            icon: const Icon(Icons.copy, size: 16),
+                            label: const Text('Salin link'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => SharePlus.instance
+                                .share(ShareParams(text: checkoutUrl)),
+                            icon: const Icon(Icons.share, size: 16),
+                            label: const Text('Bagikan'),
+                          ),
+                        ],
+                      ),
+                    ] else
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Scan QR atau gunakan kode referensi di atas. Status akan diperbarui otomatis setelah pembayaran terverifikasi.',
+                          style: TextStyle(fontSize: 12),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(qrContext),
                   child: const Text('Tutup'),
                 ),
               ],
             ),
           );
+          await provider.refresh();
         }
       });
     } else {
@@ -5436,6 +6675,98 @@ Future<void> _editPart(BuildContext context, {SerfixPart? part}) async {
   price.dispose();
 }
 
+Future<void> _editTechnician(
+  BuildContext context,
+  Map<String, dynamic> member,
+  List<ServiceCategory> categories,
+) async {
+  final id = int.tryParse('${member['id']}') ?? 0;
+  if (id < 1) return;
+  final provider = context.read<SerfixProvider>();
+  final area = TextEditingController(
+      text: member['service_area']?.toString() ?? '');
+  final phone = TextEditingController(text: member['phone']?.toString() ?? '');
+  bool available = '${member['is_available']}' != '0';
+  final skills = <int>{
+    for (final raw in (member['skill_ids']?.toString() ?? '').split(','))
+      if (int.tryParse(raw.trim()) != null) int.parse(raw.trim()),
+  };
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text('Ubah teknisi · ${member['name']}'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: area,
+                    decoration:
+                        const InputDecoration(labelText: 'Area layanan')),
+                TextField(
+                    controller: phone,
+                    decoration:
+                        const InputDecoration(labelText: 'Nomor telepon')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: available,
+                  title: const Text('Tersedia untuk penugasan'),
+                  onChanged: (v) => setState(() => available = v),
+                ),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('Keahlian teknisi'),
+                  ),
+                ),
+                ...categories.map((category) => CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: skills.contains(category.id),
+                      title: Text(category.name),
+                      onChanged: (selected) => setState(() {
+                        if (selected == true) {
+                          skills.add(category.id);
+                        } else {
+                          skills.remove(category.id);
+                        }
+                      }),
+                    )),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Simpan')),
+        ],
+      ),
+    ),
+  );
+  if (ok == true && context.mounted) {
+    await _run(
+      context,
+      () => provider.updateTechnician(
+        id: id,
+        area: area.text.trim(),
+        phone: phone.text.trim(),
+        isAvailable: available,
+        skills: skills.toList(),
+      ),
+    );
+  }
+  area.dispose();
+  phone.dispose();
+}
+
 Future<void> _createStaff(
   BuildContext context,
   List<ServiceCategory> categories,
@@ -5632,4 +6963,34 @@ void _message(BuildContext context, String message, {bool error = false}) {
       backgroundColor: error ? const Color(0xFFB4232D) : null,
     ),
   );
+}
+
+class _SignaturePainter extends CustomPainter {
+  const _SignaturePainter(this.strokes);
+
+  final List<List<Offset>> strokes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.black
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    for (final stroke in strokes) {
+      if (stroke.isEmpty) continue;
+      if (stroke.length == 1) {
+        canvas.drawCircle(stroke.first, 1.3, paint);
+        continue;
+      }
+      final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+      for (var i = 1; i < stroke.length; i++) {
+        path.lineTo(stroke[i].dx, stroke[i].dy);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SignaturePainter oldDelegate) => true;
 }

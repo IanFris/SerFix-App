@@ -16,6 +16,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/notifications.php';
+require_once __DIR__ . '/../helpers/rewards.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Callback payment gateway menggunakan POST.', null, 405);
@@ -111,11 +112,19 @@ try {
             ':payment_id' => (int)$paymentId,
         ]);
         if ($update->rowCount() > 0) {
-            $payment = $db->prepare('SELECT service_request_id, customer_id
+            $payment = $db->prepare('SELECT service_request_id, customer_id, amount
                                      FROM payments WHERE id = :payment_id');
             $payment->execute([':payment_id' => (int)$paymentId]);
             $paymentRow = $payment->fetch(PDO::FETCH_ASSOC);
             if ($paymentRow) {
+                if ($status === 'paid') {
+                    serfixAwardLoyaltyAndReferral(
+                        $db,
+                        (int)$paymentRow['customer_id'],
+                        (int)$paymentRow['service_request_id'],
+                        (float)$paymentRow['amount']
+                    );
+                }
                 notifyUsers($db, [(int)$paymentRow['customer_id']], (int)$paymentRow['service_request_id'],
                     $status === 'paid' ? 'Pembayaran diterima' : 'Pembayaran gagal',
                     $status === 'paid'

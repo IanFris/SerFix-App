@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/rate_limit.php';
+require_once __DIR__ . '/../helpers/auth.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Gunakan metode POST.', null, 405);
@@ -101,6 +102,30 @@ if ($action === 'reset') {
         error_log('SerFix password reset: ' . $exception->getMessage());
         sendResponse('error', 'Password gagal diperbarui.', null, 500);
     }
+}
+
+if ($action === 'change') {
+    $user = requireUserRole($db, ['customer', 'technician', 'admin', 'manager']);
+    $currentPassword = (string)($input['current_password'] ?? '');
+    $newPassword = (string)($input['new_password'] ?? '');
+    if ($currentPassword === '' || strlen($newPassword) < 8 || strlen($newPassword) > 72) {
+        sendResponse('error', 'Password baru minimal 8 karakter dan password lama wajib diisi.', null, 400);
+    }
+    $stmt = $db->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $user['id']]);
+    $hash = (string)$stmt->fetchColumn();
+    if ($hash === '' || !password_verify($currentPassword, $hash)) {
+        sendResponse('error', 'Password saat ini tidak sesuai.', null, 403);
+    }
+    $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+    $db->prepare('UPDATE users SET password_hash = :hash, updated_at = NOW() WHERE id = :id')
+       ->execute([':hash' => $newHash, ':id' => $user['id']]);
+    $currentToken = getBearerToken();
+    if ($currentToken !== null) {
+        $db->prepare('DELETE FROM user_sessions WHERE user_id = :id AND token_hash <> :token_hash')
+           ->execute([':id' => $user['id'], ':token_hash' => hash('sha256', $currentToken)]);
+    }
+    sendResponse('success', 'Password berhasil diubah.', null);
 }
 
 sendResponse('error', 'Aksi reset password tidak valid.', null, 400);

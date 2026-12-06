@@ -201,6 +201,7 @@ try {
         $previousDiagnosis = $db->prepare('SELECT diagnosis FROM work_orders WHERE id = :id');
         $previousDiagnosis->execute([':id' => $workOrderId]);
         $firstDiagnosis = trim((string)$previousDiagnosis->fetchColumn()) === '';
+        $total = max(0.0, $total - (float)($request['discount_amount'] ?? 0));
         $oldEstimate = (float)$request['estimate_amount'];
         $changedEstimate = abs($oldEstimate - $total) >= 0.01;
         $newStatus = $request['status'];
@@ -276,6 +277,28 @@ try {
              WHERE id = :id'
         );
         $completeRequest->execute([':id' => $requestId]);
+        if (!empty($request['asset_id'])) {
+            $historyDesc = mb_substr(
+                trim((string)$workDetails['diagnosis']) . ' — ' . trim((string)$workDetails['work_description']),
+                0,
+                500
+            );
+            $db->prepare(
+                'INSERT INTO asset_service_history (asset_id, service_request_id, performed_at, description, cost)
+                 VALUES (:asset_id, :request_id, NOW(), :description, :cost)'
+            )->execute([
+                ':asset_id' => (int)$request['asset_id'],
+                ':request_id' => $requestId,
+                ':description' => $historyDesc,
+                ':cost' => (float)$request['estimate_amount'],
+            ]);
+            $db->prepare(
+                'UPDATE customer_assets
+                 SET next_service_at = IF(next_service_at IS NULL OR next_service_at <= CURDATE(),
+                                          DATE_ADD(CURDATE(), INTERVAL 3 MONTH), next_service_at)
+                 WHERE id = :id'
+            )->execute([':id' => (int)$request['asset_id']]);
+        }
         if ((int)$request['warranty_months'] > 0) {
             $warranty = $db->prepare(
                 'INSERT INTO warranties (service_request_id, starts_at, ends_at, terms)

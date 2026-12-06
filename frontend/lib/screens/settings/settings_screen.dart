@@ -245,6 +245,127 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _changePassword(BuildContext context) async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ubah password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: currentCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password saat ini'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: newCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                  labelText: 'Password baru (min. 8 karakter)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: confirmCtrl,
+              obscureText: true,
+              decoration:
+                  const InputDecoration(labelText: 'Konfirmasi password baru'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Simpan')),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      if (newCtrl.text != confirmCtrl.text) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Konfirmasi password tidak cocok.')),
+        );
+      } else {
+        try {
+          await context.read<SerfixProvider>().changePassword(
+                currentPassword: currentCtrl.text,
+                newPassword: newCtrl.text,
+              );
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Password berhasil diubah.')),
+            );
+          }
+        } catch (error) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(error.toString())),
+            );
+          }
+        }
+      }
+    }
+    currentCtrl.dispose();
+    newCtrl.dispose();
+    confirmCtrl.dispose();
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final passwordCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Nonaktifkan & hapus akun?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Data pribadi akan dihapus dan akun tidak bisa digunakan kembali. Masukkan password untuk konfirmasi.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: passwordCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password Anda'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Hapus akun')),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      try {
+        final auth = context.read<AuthProvider>();
+        await context.read<SerfixProvider>().deleteAccount(passwordCtrl.text);
+        if (context.mounted) {
+          await auth.logout();
+        }
+      } catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+        }
+      }
+    }
+    passwordCtrl.dispose();
+  }
+
   Future<void> _syncOffline(BuildContext context) async {
     final mutations = await SessionService.getSerfixMutations();
     if (!context.mounted) return;
@@ -362,12 +483,53 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.notifications_active_outlined),
-                  title: const Text('Daftarkan perangkat push'),
-                  subtitle: const Text(
-                      'Tambahkan token FCM/APNs dari provider push.'),
-                  onTap: () => _registerPushDevice(context),
+                FutureBuilder<String?>(
+                  future: SessionService.getPushToken(),
+                  builder: (_, snapshot) {
+                    final token = snapshot.data ?? '';
+                    final registered = token.isNotEmpty;
+                    return Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.notifications_active_outlined),
+                          title: const Text('Daftarkan perangkat push'),
+                          subtitle: Text(registered
+                              ? 'Token terdaftar (${token.length > 16 ? '${token.substring(0, 16)}...' : token})'
+                              : 'Tambahkan token FCM/APNs dari provider push.'),
+                          onTap: () => _registerPushDevice(context),
+                        ),
+                        if (registered) ...[
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(Icons.notifications_off_outlined),
+                            title: const Text('Hapus registrasi push perangkat'),
+                            subtitle: const Text(
+                                'Hentikan pengiriman notifikasi push ke perangkat ini'),
+                            onTap: () async {
+                              try {
+                                await context
+                                    .read<SerfixProvider>()
+                                    .unregisterPushDevice();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content: Text(
+                                            'Registrasi push perangkat dihapus.')),
+                                  );
+                                }
+                              } catch (error) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(error.toString())),
+                                  );
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -405,6 +567,24 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: const Text('Bagikan kode untuk mendapat poin'),
                   onTap: () => _showReferral(context),
                 ),
+                if (user?.isGuest != true) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.password_outlined),
+                    title: const Text('Ubah password'),
+                    subtitle: const Text('Ganti kata sandi akun Anda'),
+                    onTap: () => _changePassword(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(Icons.delete_forever_outlined,
+                        color: AppColors.error),
+                    title: Text('Hapus / nonaktifkan akun',
+                        style: TextStyle(color: AppColors.error)),
+                    subtitle: const Text('Hapus data pribadi dan tutup sesi'),
+                    onTap: () => _deleteAccount(context),
+                  ),
+                ],
               ],
             ),
           ),
