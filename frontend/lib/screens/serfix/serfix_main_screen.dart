@@ -6983,7 +6983,7 @@ class _SignaturePainter extends CustomPainter {
         canvas.drawCircle(stroke.first, 1.3, paint);
         continue;
       }
-      final path = Path()..moveTo(stroke.first.dx, stroke.first.dy);
+      final path = ui.Path()..moveTo(stroke.first.dx, stroke.first.dy);
       for (var i = 1; i < stroke.length; i++) {
         path.lineTo(stroke[i].dx, stroke[i].dy);
       }
