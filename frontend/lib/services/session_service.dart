@@ -68,6 +68,27 @@ class SessionService {
     }
   }
 
+  static Future<void> removeSerfixMutations(
+      Iterable<String> mutationIds) async {
+    final ids = mutationIds.toSet();
+    if (ids.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getString(_keySerfixMutations);
+    if (value == null) return;
+    try {
+      final remaining = (jsonDecode(value) as List)
+          .whereType<Map>()
+          .map(Map<String, dynamic>.from)
+          .where((item) => !ids.contains(item['id']?.toString()))
+          .toList();
+      if (remaining.isEmpty) {
+        await prefs.remove(_keySerfixMutations);
+      } else {
+        await prefs.setString(_keySerfixMutations, jsonEncode(remaining));
+      }
+    } catch (_) {}
+  }
+
   static Future<void> clearSerfixMutations() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keySerfixMutations);

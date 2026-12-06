@@ -1002,10 +1002,10 @@ if ($action === 'delete_asset') {
 if ($action === 'offline_sync') {
     $mutations = $input['mutations'] ?? [];
     if (!is_array($mutations)) sendResponse('error', 'Daftar sinkronisasi tidak valid.', null, 400);
-    $synced = 0;
+    $pending = [];
     $stmt = $db->prepare('INSERT IGNORE INTO offline_mutations
                        (user_id, client_mutation_id, endpoint, payload_json, status)
-                       VALUES (:user_id, :mutation_id, :endpoint, :payload, "synced")');
+                      VALUES (:user_id, :mutation_id, :endpoint, :payload, "pending")');
     foreach ($mutations as $mutation) {
      if (!is_array($mutation)) continue;
      $id = trim((string)($mutation['id'] ?? ''));
@@ -1016,9 +1016,10 @@ if ($action === 'offline_sync') {
          ':endpoint' => mb_substr($endpoint, 0, 255),
          ':payload' => json_encode($mutation['payload'] ?? [], JSON_UNESCAPED_UNICODE),
      ]);
-     $synced++;
+     $pending[] = $id;
     }
-    sendResponse('success', 'Data offline berhasil direkam untuk sinkronisasi.', ['synced' => $synced]);
+    sendResponse('success', 'Perubahan offline telah diterima untuk diproses.',
+       ['pending_ids' => $pending, 'synced_ids' => []]);
 }
 
 if ($requestId === false || $requestId === null || !canAccessRequest($db, $user, (int)$requestId)) {

@@ -114,8 +114,11 @@ class ApiService {
 
   static Future<User> login(String email, String password,
       {String otp = ''}) async {
-    final data = await _publicPost(ApiConstants.login,
-        {'email': email, 'password': password, 'otp': otp}) as Map<String, dynamic>;
+    final data = await _publicPost(ApiConstants.login, {
+      'email': email,
+      'password': password,
+      'otp': otp
+    }) as Map<String, dynamic>;
     final userData = Map<String, dynamic>.from(
       data['user'] as Map<String, dynamic>,
     )..['token'] = data['token'];
@@ -127,8 +130,11 @@ class ApiService {
     String email,
     String password,
   ) async {
-    final data = await _publicPost(ApiConstants.register,
-        {'name': name, 'email': email, 'password': password}) as Map<String, dynamic>;
+    final data = await _publicPost(ApiConstants.register, {
+      'name': name,
+      'email': email,
+      'password': password
+    }) as Map<String, dynamic>;
     final userData = Map<String, dynamic>.from(
       data['user'] as Map<String, dynamic>,
     )..['token'] = data['token'];
@@ -182,8 +188,7 @@ class ApiService {
     int? limit,
     int? offset,
   }) async {
-    String fmtDate(DateTime d) =>
-        '${d.year.toString().padLeft(4, '0')}-'
+    String fmtDate(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
         '${d.month.toString().padLeft(2, '0')}-'
         '${d.day.toString().padLeft(2, '0')}';
     final uri =
@@ -556,9 +561,8 @@ class ApiService {
           'previous_token': previousToken,
       });
 
-  static Future<void> unregisterPushDevice(String token) =>
-      _postData(ApiConstants.enhancements,
-          {'action': 'unregister_push', 'token': token});
+  static Future<void> unregisterPushDevice(String token) => _postData(
+      ApiConstants.enhancements, {'action': 'unregister_push', 'token': token});
 
   static Future<List<Map<String, dynamic>>> getAssets() async =>
       _mapList(await _getData('${ApiConstants.enhancements}?action=assets'));
@@ -832,9 +836,48 @@ class ApiService {
           '${ApiConstants.enhancements}?action=technician_report'));
 
   static Future<Map<String, dynamic>> syncOfflineMutations(
-          List<Map<String, dynamic>> mutations) async =>
-      Map<String, dynamic>.from(await _postData(ApiConstants.enhancements,
-          {'action': 'offline_sync', 'mutations': mutations}));
+      List<Map<String, dynamic>> mutations) async {
+    final syncedIds = <String>[];
+    final failed = <Map<String, dynamic>>[];
+
+    for (final mutation in mutations) {
+      final id = mutation['id']?.toString().trim() ?? '';
+      final endpoint = mutation['endpoint']?.toString().trim() ?? '';
+      final payload = mutation['payload'];
+      if (id.isEmpty || endpoint.isEmpty || payload is! Map) {
+        failed.add({
+          'id': id,
+          'message': 'Data perubahan offline tidak valid.',
+        });
+        continue;
+      }
+
+      try {
+        final uri = Uri.parse(endpoint);
+        final target = uri.hasScheme
+            ? uri
+            : Uri.parse(
+                '${ApiConstants.baseUrl}/${endpoint.replaceFirst(RegExp(r'^/+'), '')}');
+        final response = await _send(http.post(
+          target,
+          headers: await _headers(jsonContentType: true),
+          body: jsonEncode(Map<String, dynamic>.from(payload)),
+        ));
+        _response(response);
+        syncedIds.add(id);
+      } catch (error) {
+        failed.add({
+          'id': id,
+          'message': error.toString(),
+        });
+      }
+    }
+
+    return {
+      'synced_ids': syncedIds,
+      'failed': failed,
+    };
+  }
 
   static Future<void> requestPasswordOtp(String email) =>
       _publicPost(ApiConstants.password, {'action': 'request', 'email': email});

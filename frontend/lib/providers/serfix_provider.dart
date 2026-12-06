@@ -78,7 +78,9 @@ class SerfixProvider extends ChangeNotifier {
       _incoming.stream;
 
   static bool isUnread(Map<String, dynamic> item) =>
-      item['is_read'] == 0 || item['is_read'] == false || item['is_read'] == '0';
+      item['is_read'] == 0 ||
+      item['is_read'] == false ||
+      item['is_read'] == '0';
 
   static int _asInt(Object? value) =>
       value is int ? value : int.tryParse('$value') ?? 0;
@@ -680,8 +682,16 @@ class SerfixProvider extends ChangeNotifier {
 
   Future<void> syncOfflineMutations(
       List<Map<String, dynamic>> mutations) async {
-    await ApiService.syncOfflineMutations(mutations);
-    await SessionService.clearSerfixMutations();
+    final result = await ApiService.syncOfflineMutations(mutations);
+    final syncedIds =
+        (result['synced_ids'] as List? ?? []).map((id) => id.toString());
+    await SessionService.removeSerfixMutations(syncedIds);
+    final failed = result['failed'] as List? ?? [];
+    if (failed.isNotEmpty) {
+      throw ApiException(
+        '${failed.length} perubahan offline belum berhasil disinkronkan.',
+      );
+    }
   }
 
   Future<void> requestPasswordOtp(String email) =>
