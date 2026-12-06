@@ -389,25 +389,12 @@ class SerfixBottomNavigation extends StatelessWidget {
         : AppColors.neutral300;
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(
-        AppSpacing.x4,
-        AppSpacing.x2,
-        AppSpacing.x4,
-        AppSpacing.x3,
-      ),
+      minimum: EdgeInsets.zero,
       child: Container(
         height: AppSpacing.bottomNavigationHeight,
         decoration: BoxDecoration(
           color: colors.surface,
-          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
-          border: Border.all(color: borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.secondary.withValues(alpha: 0.08),
-              blurRadius: 22,
-              offset: const Offset(0, 7),
-            ),
-          ],
+          border: Border(top: BorderSide(color: borderColor)),
         ),
         child: Row(
           children: List.generate(items.length, (index) {
@@ -420,23 +407,14 @@ class SerfixBottomNavigation extends StatelessWidget {
                 selected: selected,
                 label: item.label,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
                   onTap: () {
                     HapticFeedback.selectionClick();
                     onSelected(index);
                   },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOut,
-                    margin: const EdgeInsets.symmetric(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.x1,
                       vertical: AppSpacing.x2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? colors.primary.withValues(alpha: 0.10)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                     ),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,

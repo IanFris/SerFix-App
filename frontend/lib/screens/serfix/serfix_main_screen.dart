@@ -719,8 +719,8 @@ class _Dashboard extends StatelessWidget {
           const SizedBox(height: AppSpacing.x4),
           if (role == SerfixRole.customer && !isGuest)
             _HeroCard(
-              title: 'Rumah nyaman.\nSerFix yang urus.',
-              subtitle: 'Teknisi terpilih, biaya transparan, garansi jelas.',
+              title: 'Servis rumah\nlebih praktis.',
+              subtitle: 'Teknisi tepercaya untuk AC dan elektronik Anda.',
               buttonLabel: 'Pesan servis sekarang',
               onPressed: () => _showRequestForm(context),
             ),
@@ -733,7 +733,7 @@ class _Dashboard extends StatelessWidget {
               subtitle:
                   'Buat akun atau masuk untuk melihat pengajuan dan menggunakan layanan servis.',
             )
-          else
+          else if (role != SerfixRole.customer)
             _SummaryGrid(summary: summary, role: role),
           if (role == SerfixRole.customer && !isGuest) ...[
             const SizedBox(height: AppSpacing.x6),
@@ -778,7 +778,8 @@ class _Dashboard extends StatelessWidget {
             const SizedBox(height: AppSpacing.x6),
             Row(
               children: [
-                const Expanded(child: _SectionHeading(title: 'Pilih layanan')),
+                const Expanded(
+                    child: _SectionHeading(title: 'Layanan populer')),
                 TextButton(
                   onPressed: () => onNavigate(_MainTab.orders),
                   child: const Text('Lihat semua'),
@@ -1083,7 +1084,7 @@ class _PromoBanner extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.x4),
             decoration: const BoxDecoration(
               gradient: LinearGradient(
-                colors: [AppColors.secondary, AppColors.primary],
+                colors: [AppColors.secondary, AppColors.brandTeal],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -4028,7 +4029,7 @@ class _BookingStepHeading extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       header: true,
-      label: 'Langkah $number dari 4: $title',
+      label: 'Langkah $number dari 5: $title',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.x3),
@@ -5689,10 +5690,11 @@ class _HeroCard extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.x4),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [AppColors.secondary, AppColors.primary],
+            colors: [Color(0xFFEAF4FF), Color(0xFFE5F9F5)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
+          border: Border.all(color: AppColors.neutral200),
           borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
         child: Stack(
@@ -5710,18 +5712,18 @@ class _HeroCard extends StatelessWidget {
                         vertical: AppSpacing.x1,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
+                        color: Colors.white,
                         borderRadius:
                             BorderRadius.circular(AppSpacing.radiusPill),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.18),
+                          color: AppColors.neutral200,
                         ),
                       ),
                       child: Text(
                         'SERFIX CARE',
                         style:
                             Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: Colors.white,
+                                  color: AppColors.primary,
                                   letterSpacing: 0.7,
                                 ),
                       ),
@@ -5729,14 +5731,14 @@ class _HeroCard extends StatelessWidget {
                     const Spacer(),
                     const Icon(
                       Icons.verified_user_outlined,
-                      color: AppColors.accent,
+                      color: AppColors.brandTeal,
                       size: AppSpacing.iconMedium,
                     ),
                     const SizedBox(width: AppSpacing.x1),
                     Text(
                       'TERVERIFIKASI',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: Colors.white,
+                            color: AppColors.secondary,
                           ),
                     ),
                   ],
@@ -5755,7 +5757,7 @@ class _HeroCard extends StatelessWidget {
                                 .textTheme
                                 .titleLarge
                                 ?.copyWith(
-                                  color: Colors.white,
+                                  color: AppColors.neutral900,
                                   height: 1.08,
                                 ),
                           ),
@@ -5768,7 +5770,7 @@ class _HeroCard extends StatelessWidget {
                                 .textTheme
                                 .bodySmall
                                 ?.copyWith(
-                                  color: Colors.white.withValues(alpha: 0.84),
+                                  color: AppColors.neutral600,
                                 ),
                           ),
                         ],
@@ -5783,26 +5785,53 @@ class _HeroCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.x3),
-                SizedBox(
-                  height: AppSpacing.tapTarget,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      HapticFeedback.selectionClick();
-                      onPressed();
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.secondary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusMd),
+                ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                    child: InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onPressed();
+                      },
+                      borderRadius:
+                          BorderRadius.circular(AppSpacing.radiusMd),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [AppColors.primary, AppColors.brandTeal],
+                          ),
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusMd),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.x4,
+                            vertical: AppSpacing.x3,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                buttonLabel,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(color: Colors.white),
+                              ),
+                              const SizedBox(width: AppSpacing.x2),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: AppSpacing.iconSmall,
+                                color: Colors.white,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    icon: const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: AppSpacing.iconSmall,
-                    ),
-                    label: Text(buttonLabel),
                   ),
                 ),
               ],
