@@ -9,7 +9,7 @@ import '../widgets/serfix_common.dart';
 class TechnicianReportList extends StatelessWidget {
   const TechnicianReportList({super.key, required this.report});
 
-  final List<Map<String, dynamic>> report;
+  final List<TechnicianPerformance> report;
 
   @override
   Widget build(BuildContext context) {
@@ -29,11 +29,11 @@ class TechnicianReportList extends StatelessWidget {
               ...report.map((item) => ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.engineering_outlined),
-                    title: Text(item['name']?.toString() ?? ''),
-                    subtitle: Text('${item['completed_jobs']} servis · '
-                        'Rating ${(double.tryParse('${item['average_rating']}') ?? 0).toStringAsFixed(1)}'),
+                    title: Text(item.name),
+                    subtitle: Text('${item.completedJobs} servis · '
+                        'Rating ${item.averageRating.toStringAsFixed(1)}'),
                     trailing: Text(
-                      formatRupiah(double.tryParse('${item['revenue']}') ?? 0),
+                      formatRupiah(item.revenue),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   )),
@@ -48,14 +48,13 @@ class PaymentList extends StatelessWidget {
   const PaymentList(
       {super.key, required this.payments, required this.canVerify});
 
-  final List<Map<String, dynamic>> payments;
+  final List<Payment> payments;
   final bool canVerify;
 
   @override
   Widget build(BuildContext context) {
     final provider = context.read<SerfixProvider>();
-    final pending =
-        payments.where((payment) => payment['status'] == 'pending').toList();
+    final pending = payments.where((payment) => payment.isPending).toList();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -72,16 +71,15 @@ class PaymentList extends StatelessWidget {
               ...pending.map((payment) => ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                        '${payment['customer_name']} · ${formatRupiah(double.tryParse('${payment['amount']}') ?? 0)}'),
+                        '${payment.customerName} · ${formatRupiah(payment.amount)}'),
                     subtitle: Text(
-                        '${payment['method']} · ${payment['reference'] ?? 'Tanpa referensi'}'),
+                        '${payment.method} · ${payment.reference ?? 'Tanpa referensi'}'),
                     trailing: canVerify
                         ? IconButton(
                             tooltip: 'Tandai sudah diverifikasi',
                             onPressed: () => runWithFeedback(
                               context,
-                              () => provider.verifyPayment(
-                                  (payment['id'] as num).toInt(), 'paid'),
+                              () => provider.verifyPayment(payment.id, 'paid'),
                             ),
                             icon: const Icon(Icons.check_circle_outline),
                           )
@@ -166,7 +164,7 @@ class InventoryList extends StatelessWidget {
 class StaffList extends StatelessWidget {
   const StaffList({super.key, required this.staff, required this.categories});
 
-  final List<Map<String, dynamic>> staff;
+  final List<StaffMember> staff;
   final List<ServiceCategory> categories;
 
   @override
@@ -191,15 +189,15 @@ class StaffList extends StatelessWidget {
               const Text('Belum ada akun staf.')
             else
               ...staff.map((member) {
-                final isTech = member['role'] == 'technician';
-                final available = '${member['is_available']}' != '0';
+                final isTech = member.isTechnician;
+                final available = member.isAvailable;
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(roleIcon(
-                      _roleFromString(member['role'] as String? ?? 'manager'))),
-                  title: Text(member['name'] as String? ?? ''),
+                  leading: Icon(roleIcon(_roleFromString(
+                      member.role.isEmpty ? 'manager' : member.role))),
+                  title: Text(member.name),
                   subtitle: Text(
-                    '${member['role']} · ${member['service_area'] ?? member['email']}'
+                    '${member.role} · ${member.serviceArea ?? member.email}'
                     '${isTech ? ' · ${available ? 'Aktif' : 'Nonaktif'}' : ''}',
                   ),
                   trailing: isTech

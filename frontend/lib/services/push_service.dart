@@ -34,21 +34,6 @@ abstract class PushMessaging {
   Future<Map<String, dynamic>?> takeInitialMessage();
 }
 
-/// Mengubah `data` pesan FCM dari backend (lihat api/helpers/notifications.php)
-/// menjadi bentuk item notifikasi yang dipakai aplikasi.
-Map<String, dynamic> pushDataToNotification(Map<String, dynamic> data) {
-  String? nonEmpty(Object? value) {
-    final text = value?.toString().trim() ?? '';
-    return text.isEmpty ? null : text;
-  }
-
-  return {
-    'id': nonEmpty(data['notification_id']),
-    'type': nonEmpty(data['type']) ?? 'general',
-    'service_request_id': nonEmpty(data['service_request_id']),
-  };
-}
-
 class FirebasePushMessaging implements PushMessaging {
   FirebasePushMessaging._();
 

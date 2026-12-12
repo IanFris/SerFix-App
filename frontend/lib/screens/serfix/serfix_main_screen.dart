@@ -72,8 +72,8 @@ class SerfixMainScreen extends StatefulWidget {
 class _SerfixMainScreenState extends State<SerfixMainScreen>
     with WidgetsBindingObserver {
   MainTab _tab = MainTab.home;
-  StreamSubscription<List<Map<String, dynamic>>>? _incomingSubscription;
-  StreamSubscription<Map<String, dynamic>>? _openedPushSubscription;
+  StreamSubscription<List<SerfixNotification>>? _incomingSubscription;
+  StreamSubscription<SerfixNotification>? _openedPushSubscription;
   late final SerfixProvider _serfix;
 
   @override
@@ -121,16 +121,14 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     super.dispose();
   }
 
-  void _showIncomingNotifications(List<Map<String, dynamic>> items) {
+  void _showIncomingNotifications(List<SerfixNotification> items) {
     if (!mounted || items.isEmpty) return;
     HapticFeedback.mediumImpact();
     final latest = items.first;
     final title = items.length == 1
-        ? latest['title']?.toString() ?? 'Notifikasi baru'
+        ? (latest.title.isEmpty ? 'Notifikasi baru' : latest.title)
         : '${items.length} notifikasi baru';
-    final body = items.length == 1
-        ? latest['message']?.toString() ?? ''
-        : latest['title']?.toString() ?? '';
+    final body = items.length == 1 ? latest.message : latest.title;
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -141,8 +139,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
           liveRegion: true,
           child: Row(
             children: [
-              Icon(_notificationIcon(latest['type']?.toString()),
-                  color: Colors.white),
+              Icon(_notificationIcon(latest.type), color: Colors.white),
               const SizedBox(width: AppSpacing.x2),
               Expanded(
                 child: Column(
@@ -350,7 +347,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
             builder: (_, provider, __) {
               final allItems = provider.notifications.take(50).toList();
               final items = unreadOnly
-                  ? allItems.where(SerfixProvider.isUnread).toList()
+                  ? allItems.where((item) => !item.isRead).toList()
                   : allItems;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -418,17 +415,17 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                   const Divider(height: 1),
                               itemBuilder: (_, index) {
                                 final item = items[index];
-                                final unread = SerfixProvider.isUnread(item);
+                                final unread = !item.isRead;
                                 return ListTile(
                                   contentPadding: EdgeInsets.zero,
                                   leading: Icon(
-                                    _notificationIcon(item['type']?.toString()),
+                                    _notificationIcon(item.type),
                                     color: unread
                                         ? AppColors.primary
                                         : AppColors.neutral500,
                                   ),
                                   title: Text(
-                                    item['title']?.toString() ?? '',
+                                    item.title,
                                     style: TextStyle(
                                       fontWeight: unread
                                           ? FontWeight.w700
@@ -439,11 +436,10 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(item['message']?.toString() ?? ''),
+                                      Text(item.message),
                                       const SizedBox(height: 2),
                                       Text(
-                                        _relativeTime(
-                                            item['created_at']?.toString()),
+                                        _relativeTime(item.createdAt),
                                         style: Theme.of(context)
                                             .textTheme
                                             .labelSmall,
@@ -482,14 +478,14 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
   }
 
   /// Tandai notifikasi dibaca lalu buka tab yang relevan.
-  void _openNotificationTarget(Map<String, dynamic> item) {
-    final id = int.tryParse('${item['id']}');
-    if (id != null) {
-      _serfix.readNotifications(id: id).catchError((Object _) {});
+  void _openNotificationTarget(SerfixNotification item) {
+    // id 0: push tanpa notification_id, tidak ada yang ditandai dibaca.
+    if (item.id > 0) {
+      _serfix.readNotifications(id: item.id).catchError((Object _) {});
     }
     if (!mounted) return;
     final customer = _serfix.role == SerfixRole.customer;
-    switch (item['type']?.toString()) {
+    switch (item.type) {
       case 'message':
         customer
             ? openConversations(context)
@@ -501,7 +497,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       case 'general':
         break;
       default:
-        if (item['service_request_id'] != null) {
+        if (item.requestId != null) {
           setState(() => _tab = MainTab.orders);
         }
     }
@@ -519,8 +515,7 @@ IconData _notificationIcon(String? type) => switch (type) {
       _ => Icons.notifications_none,
     };
 
-String _relativeTime(String? value) {
-  final time = value == null ? null : DateTime.tryParse(value);
+String _relativeTime(DateTime? time) {
   if (time == null) return '';
   final diff = DateTime.now().difference(time);
   if (diff.inMinutes < 1) return 'Baru saja';

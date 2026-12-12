@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../models/json_utils.dart';
 import '../../../providers/serfix_provider.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
@@ -13,24 +14,21 @@ import '../widgets/serfix_common.dart';
 class AssetList extends StatelessWidget {
   const AssetList({super.key, required this.assets, required this.categories});
 
-  final List<Map<String, dynamic>> assets;
+  final List<CustomerAsset> assets;
   final List<ServiceCategory> categories;
 
   Future<void> _saveAsset(BuildContext context,
-      {Map<String, dynamic>? existing}) async {
+      {CustomerAsset? existing}) async {
     final provider = context.read<SerfixProvider>();
-    final assetId = int.tryParse('${existing?['id']}');
-    final name =
-        TextEditingController(text: existing?['name']?.toString() ?? '');
-    final brand =
-        TextEditingController(text: existing?['brand']?.toString() ?? '');
-    final model =
-        TextEditingController(text: existing?['model']?.toString() ?? '');
-    final serial = TextEditingController(
-        text: existing?['serial_number']?.toString() ?? '');
+    final assetId = existing?.id;
+    final name = TextEditingController(text: existing?.name ?? '');
+    final brand = TextEditingController(text: existing?.brand ?? '');
+    final model = TextEditingController(text: existing?.model ?? '');
+    final serial = TextEditingController(text: existing?.serialNumber ?? '');
+    final nextServiceAt = existing?.nextServiceAt;
     final nextService = TextEditingController(
-        text: existing?['next_service_at']?.toString() ?? '');
-    int? categoryId = int.tryParse('${existing?['category_id']}');
+        text: nextServiceAt == null ? '' : toServerDate(nextServiceAt));
+    int? categoryId = existing?.categoryId;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -121,8 +119,8 @@ class AssetList extends StatelessWidget {
   }
 
   Future<void> _showAssetHistory(
-      BuildContext context, Map<String, dynamic> asset) async {
-    final assetId = int.tryParse('${asset['id']}') ?? 0;
+      BuildContext context, CustomerAsset asset) async {
+    final assetId = asset.id;
     if (assetId < 1) return;
     final provider = context.read<SerfixProvider>();
     await showModalBottomSheet<void>(
@@ -135,7 +133,7 @@ class AssetList extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Riwayat servis · ${asset['name']}',
+              Text('Riwayat servis · ${asset.name}',
                   style: Theme.of(sheetContext).textTheme.titleMedium),
               const SizedBox(height: AppSpacing.x3),
               FutureBuilder<List<Map<String, dynamic>>>(
@@ -183,8 +181,7 @@ class AssetList extends StatelessWidget {
     );
   }
 
-  bool _isServiceDueSoon(Object? rawDate) {
-    final date = DateTime.tryParse(rawDate?.toString() ?? '');
+  bool _isServiceDueSoon(DateTime? date) {
     if (date == null) return false;
     return date.difference(DateTime.now()).inDays <= 7;
   }
@@ -212,13 +209,10 @@ class AssetList extends StatelessWidget {
               const Text('Belum ada perangkat yang didaftarkan.')
             else
               ...assets.map((asset) {
-                final id = int.tryParse('${asset['id']}') ?? 0;
-                final dueSoon = _isServiceDueSoon(asset['next_service_at']);
-                final label = [
-                  asset['name']?.toString() ?? '',
-                  asset['brand']?.toString() ?? '',
-                  asset['model']?.toString() ?? '',
-                ].where((e) => e.trim().isNotEmpty).join(' ');
+                final id = asset.id;
+                final dueSoon = _isServiceDueSoon(asset.nextServiceAt);
+                final label = asset.label;
+                final nextServiceAt = asset.nextServiceAt;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -227,8 +221,7 @@ class AssetList extends StatelessWidget {
                       leading: const Icon(Icons.devices_outlined),
                       title: Row(
                         children: [
-                          Expanded(
-                              child: Text(asset['name']?.toString() ?? '')),
+                          Expanded(child: Text(asset.name)),
                           if (dueSoon)
                             const Chip(
                               label: Text('Perlu servis'),
@@ -236,24 +229,24 @@ class AssetList extends StatelessWidget {
                             ),
                         ],
                       ),
-                      subtitle: Text(
-                          '${asset['brand'] ?? ''} ${asset['model'] ?? ''} · '
-                          'SN: ${asset['serial_number']?.toString().isNotEmpty == true ? asset['serial_number'] : '-'} · '
-                          'Jadwal: ${asset['next_service_at'] ?? 'belum diatur'}'),
+                      subtitle: Text('${asset.brand} ${asset.model} · '
+                          'SN: ${asset.serialNumber.isNotEmpty ? asset.serialNumber : '-'} · '
+                          'Jadwal: ${nextServiceAt == null ? 'belum diatur' : formatDate(nextServiceAt)}'),
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'qr') {
                             showDialog<void>(
                               context: context,
                               builder: (_) => AlertDialog(
-                                title: Text(
-                                    asset['name']?.toString() ?? 'QR aset'),
+                                title: Text(asset.name.isEmpty
+                                    ? 'QR aset'
+                                    : asset.name),
                                 content: SizedBox(
                                   width: 220,
                                   height: 220,
                                   child: QrImageView(
                                     data:
-                                        'SERFIX-ASSET-${asset['id']}-${asset['serial_number'] ?? ''}',
+                                        'SERFIX-ASSET-${asset.id}-${asset.serialNumber}',
                                     size: 220,
                                   ),
                                 ),
@@ -287,8 +280,7 @@ class AssetList extends StatelessWidget {
                         OutlinedButton.icon(
                           onPressed: () => showRequestForm(
                             context,
-                            initialCategoryId:
-                                int.tryParse('${asset['category_id']}'),
+                            initialCategoryId: asset.categoryId,
                             initialDeviceName: label,
                             initialAssetId: id > 0 ? id : null,
                           ),

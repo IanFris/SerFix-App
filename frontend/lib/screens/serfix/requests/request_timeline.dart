@@ -55,15 +55,14 @@ Future<void> openRequestTimeline(BuildContext context, SerfixProvider provider,
                 const Text('Belum ada catatan aktivitas.')
               else
                 ...events.map((event) {
-                  final eventType = event['event_type']?.toString() ?? '';
-                  final createdAt =
-                      DateTime.tryParse(event['created_at']?.toString() ?? '');
+                  final eventType = event.type;
+                  final createdAt = event.createdAt;
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     leading: Icon(_eventIcon(eventType),
                         color: AppColors.primary, size: 20),
-                    title: Text(event['description']?.toString() ?? ''),
+                    title: Text(event.description),
                     subtitle: createdAt == null
                         ? null
                         : Text(formatDateTime(createdAt.toLocal())),
@@ -74,12 +73,12 @@ Future<void> openRequestTimeline(BuildContext context, SerfixProvider provider,
                 const SectionHeading(title: 'Rincian sparepart'),
                 const SizedBox(height: AppSpacing.x2),
                 ...detail.parts.map((part) {
-                  final qty = int.tryParse('${part['quantity']}') ?? 1;
-                  final price = double.tryParse('${part['unit_price']}') ?? 0;
+                  final qty = part.quantity;
+                  final price = part.unitPrice;
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: Text('${part['name']} (x$qty)'),
+                    title: Text('${part.name} (x$qty)'),
                     trailing: Text(formatRupiah(price * qty)),
                   );
                 }),
@@ -93,9 +92,9 @@ Future<void> openRequestTimeline(BuildContext context, SerfixProvider provider,
                       dense: true,
                       leading: const Icon(Icons.payments_outlined, size: 20),
                       title: Text(
-                          '${formatRupiah(num.tryParse('${payment['amount']}') ?? 0)} · ${payment['method']}'),
+                          '${formatRupiah(payment.amount)} · ${payment.method}'),
                       subtitle: Text(
-                          'Status: ${payment['status']}${payment['reference'] != null ? ' · Ref: ${payment['reference']}' : ''}'),
+                          'Status: ${payment.status}${payment.reference != null ? ' · Ref: ${payment.reference}' : ''}'),
                     )),
               ],
             ],

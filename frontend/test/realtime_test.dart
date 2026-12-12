@@ -110,7 +110,7 @@ void main() {
       await provider.load(user);
       expect(provider.unreadCount, 1);
 
-      final incoming = <List<Map<String, dynamic>>>[];
+      final incoming = <List<SerfixNotification>>[];
       final sub = provider.incomingNotifications.listen(incoming.add);
       addTearDown(sub.cancel);
 
@@ -123,7 +123,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(incoming, hasLength(1));
-      expect(incoming.single.single['title'], 'Teknisi ditugaskan');
+      expect(incoming.single.single.title, 'Teknisi ditugaskan');
       expect(provider.unreadCount, 2);
     });
   });
@@ -155,8 +155,8 @@ void main() {
 
       expect(provider.unreadCount, 1);
       expect(server.posts.last, {'action': 'read_notifications', 'id': 2});
-      final read = provider.notifications.firstWhere((n) => n['id'] == 2);
-      expect(SerfixProvider.isUnread(read), isFalse);
+      final read = provider.notifications.firstWhere((n) => n.id == 2);
+      expect(read.isRead, isTrue);
     });
   });
 
@@ -234,7 +234,7 @@ void main() {
       await withServer(() async {
         await pushProvider.load(user);
         await settle();
-        final incoming = <List<Map<String, dynamic>>>[];
+        final incoming = <List<SerfixNotification>>[];
         final sub = pushProvider.incomingNotifications.listen(incoming.add);
         addTearDown(sub.cancel);
 
@@ -242,7 +242,7 @@ void main() {
         push.foreground.add({'notification_id': '9', 'type': 'estimate'});
         await settle();
 
-        expect(incoming.single.single['title'], 'Estimasi siap');
+        expect(incoming.single.single.title, 'Estimasi siap');
       });
     });
 
@@ -250,7 +250,7 @@ void main() {
       await withServer(() async {
         await pushProvider.load(user);
         await settle();
-        final opened = <Map<String, dynamic>>[];
+        final opened = <SerfixNotification>[];
         final sub = pushProvider.openedPushNotifications.listen(opened.add);
         addTearDown(sub.cancel);
 
@@ -261,9 +261,10 @@ void main() {
         });
         await settle();
 
-        expect(opened, [
-          {'id': '5', 'type': 'message', 'service_request_id': null},
-        ]);
+        expect(opened, hasLength(1));
+        expect(opened.single.id, 5);
+        expect(opened.single.type, 'message');
+        expect(opened.single.requestId, isNull);
       });
     });
 
@@ -275,8 +276,10 @@ void main() {
       };
       await withServer(() async {
         await pushProvider.load(user);
-        expect(await pushProvider.takeInitialPushNotification(),
-            {'id': '3', 'type': 'payment', 'service_request_id': '7'});
+        final initial = await pushProvider.takeInitialPushNotification();
+        expect(initial?.id, 3);
+        expect(initial?.type, 'payment');
+        expect(initial?.requestId, 7);
         expect(await pushProvider.takeInitialPushNotification(), isNull);
       });
     });

@@ -21,9 +21,8 @@ class HelpPage extends StatelessWidget {
             request.technicianId != null &&
             request.status != ServiceRequestStatus.cancelled)
         .length;
-    final activeWarranties = provider.warranties
-        .where((item) => item['status']?.toString() == 'active')
-        .length;
+    final activeWarranties =
+        provider.warranties.where((item) => item.status == 'active').length;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
       children: [

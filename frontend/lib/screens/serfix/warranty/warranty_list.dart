@@ -36,14 +36,11 @@ class WarrantyList extends StatelessWidget {
             )
           else
             ...warranties.map((warranty) {
-              final claimId = (warranty['claim_id'] as num?)?.toInt();
-              final claimStatus = warranty['claim_status'] as String?;
-              final warrantyEnd =
-                  DateTime.tryParse(warranty['ends_at']?.toString() ?? '');
-              final active = warranty['status'] == 'active' &&
-                  warrantyEnd != null &&
-                  !DateUtils.dateOnly(warrantyEnd)
-                      .isBefore(DateUtils.dateOnly(DateTime.now()));
+              final claimId = warranty.claimId;
+              final claimStatus = warranty.claimStatus;
+              final active = warranty.isActiveOn(DateTime.now());
+              String day(DateTime? date) =>
+                  date == null ? '-' : formatDate(date);
               return Card(
                 child: Padding(
                   padding: const EdgeInsets.all(15),
@@ -57,7 +54,7 @@ class WarrantyList extends StatelessWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${warranty['service_name'] ?? 'Layanan servis'} · ${warranty['device_name'] ?? ''}',
+                              '${warranty.serviceName ?? 'Layanan servis'} · ${warranty.deviceName ?? ''}',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w800),
                             ),
@@ -73,11 +70,11 @@ class WarrantyList extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                          'Berlaku ${warranty['starts_at']} sampai ${warranty['ends_at']}'),
-                      Text(warranty['terms'] as String? ?? ''),
-                      if (warranty['claim_description'] != null) ...[
+                          'Berlaku ${day(warranty.startsAt)} sampai ${day(warranty.endsAt)}'),
+                      Text(warranty.terms),
+                      if (warranty.claimDescription != null) ...[
                         const SizedBox(height: 6),
-                        Text('Klaim: ${warranty['claim_description']}'),
+                        Text('Klaim: ${warranty.claimDescription}'),
                         Text('Status klaim: ${claimStatus ?? '—'}'),
                       ],
                       if (role == SerfixRole.customer &&
@@ -88,7 +85,7 @@ class WarrantyList extends StatelessWidget {
                           onPressed: () => showWarrantyClaimDialog(
                             context,
                             provider,
-                            (warranty['id'] as num).toInt(),
+                            warranty.id,
                           ),
                           icon: const Icon(Icons.report_problem_outlined),
                           label: const Text('Ajukan klaim garansi'),

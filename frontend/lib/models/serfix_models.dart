@@ -1,3 +1,13 @@
+import 'json_utils.dart';
+import 'payment.dart';
+
+export 'customer_asset.dart';
+export 'dashboard_summary.dart';
+export 'notification.dart';
+export 'payment.dart';
+export 'staff.dart';
+export 'warranty.dart';
+
 enum SerfixRole { customer, technician, admin, manager }
 
 enum ServiceRequestStatus {
@@ -7,27 +17,6 @@ enum ServiceRequestStatus {
   waitingApproval,
   completed,
   cancelled,
-}
-
-int _requiredInt(dynamic value, String field) {
-  if (value is num) return value.toInt();
-  final parsed = int.tryParse(value?.toString() ?? '');
-  if (parsed == null) {
-    throw FormatException('Nilai $field dari server tidak valid.');
-  }
-  return parsed;
-}
-
-int _intOr(dynamic value, int fallback) =>
-    value == null ? fallback : _requiredInt(value, 'angka');
-
-double _doubleOr(dynamic value, double fallback) {
-  if (value == null) return fallback;
-  final parsed = value is num ? value.toDouble() : double.tryParse('$value');
-  if (parsed == null || !parsed.isFinite) {
-    throw const FormatException('Nilai biaya dari server tidak valid.');
-  }
-  return parsed;
 }
 
 extension SerfixRoleLabel on SerfixRole {
@@ -71,12 +60,12 @@ class ServiceCategory {
 
   factory ServiceCategory.fromJson(Map<String, dynamic> json) =>
       ServiceCategory(
-        id: _requiredInt(json['id'], 'id'),
+        id: jsonRequiredInt(json['id'], 'id'),
         name: json['name'] as String? ?? '',
         description: json['description'] as String? ?? '',
-        baseFee: _doubleOr(json['base_fee'], 0),
-        durationMinutes: _intOr(json['default_duration_minutes'], 120),
-        warrantyMonths: _intOr(json['warranty_months'], 0),
+        baseFee: jsonDoubleOr(json['base_fee'], 0),
+        durationMinutes: jsonIntOr(json['default_duration_minutes'], 120),
+        warrantyMonths: jsonIntOr(json['warranty_months'], 0),
         isActive: json['is_active'] == null
             ? true
             : ('${json['is_active']}' == '1' || json['is_active'] == true),
@@ -109,7 +98,7 @@ class SerfixTechnician {
 
   factory SerfixTechnician.fromJson(Map<String, dynamic> json) =>
       SerfixTechnician(
-        id: _requiredInt(json['id'], 'id'),
+        id: jsonRequiredInt(json['id'], 'id'),
         name: json['name'] as String? ?? '',
         area: json['service_area'] as String? ?? '',
         skills: json['skills'] as String? ?? '',
@@ -139,12 +128,12 @@ class SerfixPart {
   final int minimumStock;
 
   factory SerfixPart.fromJson(Map<String, dynamic> json) => SerfixPart(
-        id: _requiredInt(json['id'], 'id'),
+        id: jsonRequiredInt(json['id'], 'id'),
         sku: json['sku'] as String? ?? '',
         name: json['name'] as String? ?? '',
-        stock: _intOr(json['stock_quantity'], 0),
-        unitPrice: _doubleOr(json['unit_price'], 0),
-        minimumStock: _intOr(json['minimum_stock'], 3),
+        stock: jsonIntOr(json['stock_quantity'], 0),
+        unitPrice: jsonDoubleOr(json['unit_price'], 0),
+        minimumStock: jsonIntOr(json['minimum_stock'], 3),
       );
 }
 
@@ -203,7 +192,7 @@ class SerfixRequest {
   final String? diagnosis;
   final String? workDescription;
   final String? technicianNotes;
-  final List<Map<String, dynamic>> parts;
+  final List<RequestPart> parts;
   final int warrantyMonths;
   final DateTime? warrantyEndsAt;
   final bool estimateApproved;
@@ -211,22 +200,19 @@ class SerfixRequest {
   /// Status perjalanan teknisi: not_started, heading, arrived, working, completed.
   final String? trackingStatus;
   final int? trackingEtaMinutes;
-  final List<Map<String, dynamic>> events;
-  final List<Map<String, dynamic>> payments;
+  final List<RequestEvent> events;
+  final List<Payment> payments;
   final int? assetId;
   final String? voucherCode;
   final double discountAmount;
 
   factory SerfixRequest.fromJson(Map<String, dynamic> json) {
-    final partsJson = json['parts'];
-    final eventsJson = json['events'];
-    final paymentsJson = json['payments'];
     final rawStatus = json['status'] as String? ?? 'requested';
     return SerfixRequest(
-      id: _requiredInt(json['id'], 'id'),
-      customerId: _intOr(json['customer_id'], 0),
+      id: jsonRequiredInt(json['id'], 'id'),
+      customerId: jsonIntOr(json['customer_id'], 0),
       customerName: json['customer_name'] as String? ?? '',
-      categoryId: _intOr(json['category_id'], 0),
+      categoryId: jsonIntOr(json['category_id'], 0),
       service: json['service_name'] as String? ?? '',
       device: json['device_name'] as String? ?? '',
       issue: json['issue_description'] as String? ?? '',
@@ -234,7 +220,7 @@ class SerfixRequest {
       area: json['service_area'] as String? ?? '',
       scheduledAt: DateTime.tryParse(json['requested_at']?.toString() ?? '') ??
           DateTime.now(),
-      durationMinutes: _intOr(json['duration_minutes'], 120),
+      durationMinutes: jsonIntOr(json['duration_minutes'], 120),
       status: switch (rawStatus) {
         'assigned' => ServiceRequestStatus.assigned,
         'in_progress' => ServiceRequestStatus.inProgress,
@@ -243,21 +229,19 @@ class SerfixRequest {
         'cancelled' => ServiceRequestStatus.cancelled,
         _ => ServiceRequestStatus.requested,
       },
-      estimate: _doubleOr(json['estimate_amount'], 0),
+      estimate: jsonDoubleOr(json['estimate_amount'], 0),
       finalAmount: json['final_amount'] == null
           ? null
-          : _doubleOr(json['final_amount'], 0),
+          : jsonDoubleOr(json['final_amount'], 0),
       paymentStatus: json['payment_status'] as String? ?? 'unpaid',
       technicianName: json['technician_name'] as String?,
       technicianId: json['technician_id'] == null
           ? null
-          : _requiredInt(json['technician_id'], 'id teknisi'),
+          : jsonRequiredInt(json['technician_id'], 'id teknisi'),
       diagnosis: json['diagnosis'] as String?,
       workDescription: json['work_description'] as String?,
       technicianNotes: json['technician_notes'] as String?,
-      parts: partsJson is List
-          ? partsJson.whereType<Map>().map(Map<String, dynamic>.from).toList()
-          : const [],
+      parts: jsonList(json['parts'], RequestPart.fromJson),
       warrantyMonths: (json['warranty_months'] as num?)?.toInt() ?? 0,
       warrantyEndsAt:
           DateTime.tryParse(json['warranty_ends_at']?.toString() ?? ''),
@@ -265,18 +249,12 @@ class SerfixRequest {
       trackingStatus: json['tracking_status'] as String?,
       trackingEtaMinutes: json['tracking_eta_minutes'] == null
           ? null
-          : _intOr(json['tracking_eta_minutes'], 0),
-      events: eventsJson is List
-          ? eventsJson.whereType<Map>().map(Map<String, dynamic>.from).toList()
-          : const [],
-      payments: paymentsJson is List
-          ? paymentsJson.whereType<Map>().map(Map<String, dynamic>.from).toList()
-          : const [],
-      assetId: json['asset_id'] == null
-          ? null
-          : _intOr(json['asset_id'], 0),
+          : jsonIntOr(json['tracking_eta_minutes'], 0),
+      events: jsonList(json['events'], RequestEvent.fromJson),
+      payments: jsonList(json['payments'], Payment.fromJson),
+      assetId: json['asset_id'] == null ? null : jsonIntOr(json['asset_id'], 0),
       voucherCode: json['voucher_code'] as String?,
-      discountAmount: _doubleOr(json['discount_amount'], 0),
+      discountAmount: jsonDoubleOr(json['discount_amount'], 0),
     );
   }
 
@@ -308,14 +286,67 @@ class SerfixRequest {
         'diagnosis': diagnosis,
         'work_description': workDescription,
         'technician_notes': technicianNotes,
-        'parts': parts,
+        'parts': parts.map((part) => part.toJson()).toList(),
         'warranty_months': warrantyMonths,
         'warranty_ends_at': warrantyEndsAt?.toIso8601String(),
-        'estimate_approved_at': estimateApproved ? scheduledAt.toIso8601String() : null,
+        'estimate_approved_at':
+            estimateApproved ? scheduledAt.toIso8601String() : null,
         'tracking_status': trackingStatus,
         'tracking_eta_minutes': trackingEtaMinutes,
         'asset_id': assetId,
         'voucher_code': voucherCode,
         'discount_amount': discountAmount,
       };
+}
+
+/// Sparepart yang dipakai pada work order sebuah pengajuan.
+class RequestPart {
+  const RequestPart({
+    required this.id,
+    this.sku = '',
+    this.name = '',
+    this.quantity = 0,
+    this.unitPrice = 0,
+  });
+
+  final int id;
+  final String sku;
+  final String name;
+  final int quantity;
+  final double unitPrice;
+
+  factory RequestPart.fromJson(Map<String, dynamic> json) => RequestPart(
+        id: jsonRequiredInt(json['id'], 'id sparepart'),
+        sku: jsonString(json['sku']),
+        name: jsonString(json['name']),
+        quantity: jsonIntOr(json['quantity'], 0),
+        unitPrice: jsonDoubleOr(json['unit_price'], 0),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sku': sku,
+        'name': name,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+      };
+}
+
+/// Entri log aktivitas sebuah pengajuan (service_request_events).
+class RequestEvent {
+  const RequestEvent({
+    required this.type,
+    this.description = '',
+    this.createdAt,
+  });
+
+  final String type;
+  final String description;
+  final DateTime? createdAt;
+
+  factory RequestEvent.fromJson(Map<String, dynamic> json) => RequestEvent(
+        type: jsonString(json['event_type']),
+        description: jsonString(json['description']),
+        createdAt: jsonDateOrNull(json['created_at']),
+      );
 }

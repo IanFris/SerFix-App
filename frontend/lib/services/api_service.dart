@@ -218,12 +218,12 @@ class ApiService {
     return SerfixRequest.fromJson(Map<String, dynamic>.from(data));
   }
 
-  static Future<Map<String, dynamic>> getDashboardSummary() async {
+  static Future<DashboardSummary> getDashboardSummary() async {
     final data = await _getData(ApiConstants.summary);
     if (data is! Map) {
       throw const ApiException('Format ringkasan SerFix tidak valid.');
     }
-    return Map<String, dynamic>.from(data);
+    return DashboardSummary.fromJson(Map<String, dynamic>.from(data));
   }
 
   static Future<List<SerfixTechnician>> getTechnicians({
@@ -271,19 +271,25 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
-  static Future<List<Map<String, dynamic>>> getStaff() async =>
-      _mapList(await _getData(ApiConstants.staff));
+  static Future<List<StaffMember>> getStaff() async =>
+      _mapList(await _getData(ApiConstants.staff))
+          .map(StaffMember.fromJson)
+          .toList();
 
   static Future<List<SerfixPart>> getParts() async =>
       _mapList(await _getData(ApiConstants.parts))
           .map(SerfixPart.fromJson)
           .toList();
 
-  static Future<List<Map<String, dynamic>>> getWarranties() async =>
-      _mapList(await _getData(ApiConstants.warranties));
+  static Future<List<Warranty>> getWarranties() async =>
+      _mapList(await _getData(ApiConstants.warranties))
+          .map(Warranty.fromJson)
+          .toList();
 
-  static Future<List<Map<String, dynamic>>> getPayments() async =>
-      _mapList(await _getData(ApiConstants.payments));
+  static Future<List<Payment>> getPayments() async =>
+      _mapList(await _getData(ApiConstants.payments))
+          .map(Payment.fromJson)
+          .toList();
 
   /// Membuat pesanan dan mengembalikan ID-nya (null bila server tidak mengirim).
   static Future<int?> createServiceRequest({
@@ -448,9 +454,10 @@ class ApiService {
     });
   }
 
-  static Future<List<Map<String, dynamic>>> getNotifications() async =>
-      _mapList(
-          await _getData('${ApiConstants.enhancements}?action=notifications'));
+  static Future<List<SerfixNotification>> getNotifications() async => _mapList(
+          await _getData('${ApiConstants.enhancements}?action=notifications'))
+      .map(SerfixNotification.fromJson)
+      .toList();
 
   static Future<void> readNotifications({int? id}) async => await _postData(
       ApiConstants.enhancements,
@@ -565,8 +572,10 @@ class ApiService {
   static Future<void> unregisterPushDevice(String token) => _postData(
       ApiConstants.enhancements, {'action': 'unregister_push', 'token': token});
 
-  static Future<List<Map<String, dynamic>>> getAssets() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=assets'));
+  static Future<List<CustomerAsset>> getAssets() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=assets'))
+          .map(CustomerAsset.fromJson)
+          .toList();
 
   static Future<Map<String, dynamic>> getProfile() async {
     final data = await _getData('${ApiConstants.enhancements}?action=profile');
@@ -832,9 +841,11 @@ class ApiService {
         'decision': decision,
       });
 
-  static Future<List<Map<String, dynamic>>> getTechnicianReport() async =>
+  static Future<List<TechnicianPerformance>> getTechnicianReport() async =>
       _mapList(await _getData(
-          '${ApiConstants.enhancements}?action=technician_report'));
+              '${ApiConstants.enhancements}?action=technician_report'))
+          .map(TechnicianPerformance.fromJson)
+          .toList();
 
   static Future<Map<String, dynamic>> syncOfflineMutations(
       List<Map<String, dynamic>> mutations) async {

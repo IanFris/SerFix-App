@@ -574,7 +574,7 @@ class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
     final assets = provider.assets;
     final name = TextEditingController(text: 'Cuci AC Berkala');
     String planType = 'quarterly';
-    int? assetId = assets.isNotEmpty ? int.tryParse('${assets.first['id']}') : null;
+    int? assetId = assets.isNotEmpty ? assets.first.id : null;
     final price = TextEditingController(text: '135000');
 
     final ok = await showDialog<bool>(
@@ -610,8 +610,8 @@ class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
                       const DropdownMenuItem<int?>(
                           value: null, child: Text('Semua perangkat')),
                       ...assets.map((a) => DropdownMenuItem<int?>(
-                            value: int.tryParse('${a['id']}'),
-                            child: Text(a['name']?.toString() ?? 'Aset'),
+                            value: a.id,
+                            child: Text(a.name.isEmpty ? 'Aset' : a.name),
                           )),
                     ],
                     onChanged: (v) => setDialogState(() => assetId = v),

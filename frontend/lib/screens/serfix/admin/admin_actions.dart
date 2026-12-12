@@ -251,25 +251,21 @@ Future<void> showPartEditor(BuildContext context, {SerfixPart? part}) async {
 
 Future<void> showTechnicianEditor(
   BuildContext context,
-  Map<String, dynamic> member,
+  StaffMember member,
   List<ServiceCategory> categories,
 ) async {
-  final id = int.tryParse('${member['id']}') ?? 0;
+  final id = member.id;
   if (id < 1) return;
   final provider = context.read<SerfixProvider>();
-  final area =
-      TextEditingController(text: member['service_area']?.toString() ?? '');
-  final phone = TextEditingController(text: member['phone']?.toString() ?? '');
-  bool available = '${member['is_available']}' != '0';
-  final skills = <int>{
-    for (final raw in (member['skill_ids']?.toString() ?? '').split(','))
-      if (int.tryParse(raw.trim()) != null) int.parse(raw.trim()),
-  };
+  final area = TextEditingController(text: member.serviceArea ?? '');
+  final phone = TextEditingController(text: member.phone ?? '');
+  bool available = member.isAvailable;
+  final skills = member.skillIds.toSet();
   final ok = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: Text('Ubah teknisi · ${member['name']}'),
+        title: Text('Ubah teknisi · ${member.name}'),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(

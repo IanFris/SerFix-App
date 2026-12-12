@@ -524,7 +524,7 @@ class _PromoBanner extends StatelessWidget {
 class _SummaryGrid extends StatelessWidget {
   const _SummaryGrid({required this.summary, required this.role});
 
-  final Map<String, dynamic> summary;
+  final DashboardSummary summary;
   final SerfixRole role;
 
   @override
@@ -532,41 +532,37 @@ class _SummaryGrid extends StatelessWidget {
     final items = <(String, String, IconData)>[
       (
         'Menunggu Konfirmasi',
-        '${summary['requested'] ?? 0}',
+        '${summary.requested}',
         Icons.hourglass_top_rounded
       ),
       (
         'Teknisi Ditugaskan',
-        '${summary['assigned'] ?? 0}',
+        '${summary.assigned}',
         Icons.event_available_outlined
       ),
-      (
-        'Sedang Dikerjakan',
-        '${summary['in_progress'] ?? 0}',
-        Icons.handyman_outlined
-      ),
-      ('Selesai', '${summary['completed'] ?? 0}', Icons.task_alt_rounded),
+      ('Sedang Dikerjakan', '${summary.inProgress}', Icons.handyman_outlined),
+      ('Selesai', '${summary.completed}', Icons.task_alt_rounded),
     ];
     if (role == SerfixRole.admin || role == SerfixRole.manager) {
       items
         ..add((
           'Teknisi aktif',
-          '${summary['technicians'] ?? 0}',
+          '${summary.technicians}',
           Icons.engineering_outlined
         ))
         ..add((
           'Stok menipis',
-          '${summary['low_stock_parts'] ?? 0}',
+          '${summary.lowStockParts}',
           Icons.inventory_2_outlined
         ))
         ..add((
           'Bayar tertunda',
-          '${summary['pending_payments'] ?? 0}',
+          '${summary.pendingPayments}',
           Icons.payments_outlined
         ))
         ..add((
           'Klaim garansi',
-          '${summary['pending_warranty_claims'] ?? 0}',
+          '${summary.pendingWarrantyClaims}',
           Icons.verified_user_outlined
         ));
     }

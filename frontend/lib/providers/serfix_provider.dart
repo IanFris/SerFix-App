@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/json_utils.dart';
 import '../models/serfix_models.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
@@ -50,13 +51,13 @@ class SerfixProvider extends ChangeNotifier {
   List<SerfixRequest> _requests = [];
   List<SerfixTechnician> _technicians = [];
   List<SerfixPart> _parts = [];
-  List<Map<String, dynamic>> _warranties = [];
-  List<Map<String, dynamic>> _payments = [];
-  List<Map<String, dynamic>> _staff = [];
-  List<Map<String, dynamic>> _notifications = [];
-  List<Map<String, dynamic>> _assets = [];
-  List<Map<String, dynamic>> _technicianReport = [];
-  Map<String, dynamic> _summary = {};
+  List<Warranty> _warranties = [];
+  List<Payment> _payments = [];
+  List<StaffMember> _staff = [];
+  List<SerfixNotification> _notifications = [];
+  List<CustomerAsset> _assets = [];
+  List<TechnicianPerformance> _technicianReport = [];
+  DashboardSummary _summary = DashboardSummary.empty;
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -70,7 +71,7 @@ class SerfixProvider extends ChangeNotifier {
   bool _notificationsPrimed = false;
   int? _serverUnreadCount;
   DateTime? _lastSyncedAt;
-  final _incoming = StreamController<List<Map<String, dynamic>>>.broadcast();
+  final _incoming = StreamController<List<SerfixNotification>>.broadcast();
   bool _disposed = false;
 
   // --- Notifikasi push ---
@@ -79,7 +80,7 @@ class SerfixProvider extends ChangeNotifier {
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<Map<String, dynamic>>? _pushMessageSub;
   StreamSubscription<Map<String, dynamic>>? _pushOpenedSub;
-  final _openedPush = StreamController<Map<String, dynamic>>.broadcast();
+  final _openedPush = StreamController<SerfixNotification>.broadcast();
 
   SerfixRole get role => switch (_user?.role) {
         'technician' => SerfixRole.technician,
@@ -91,42 +92,33 @@ class SerfixProvider extends ChangeNotifier {
   List<SerfixRequest> get requests => List.unmodifiable(_requests);
   List<SerfixTechnician> get technicians => List.unmodifiable(_technicians);
   List<SerfixPart> get parts => List.unmodifiable(_parts);
-  List<Map<String, dynamic>> get warranties => List.unmodifiable(_warranties);
-  List<Map<String, dynamic>> get payments => List.unmodifiable(_payments);
-  List<Map<String, dynamic>> get staff => List.unmodifiable(_staff);
-  List<Map<String, dynamic>> get notifications =>
+  List<Warranty> get warranties => List.unmodifiable(_warranties);
+  List<Payment> get payments => List.unmodifiable(_payments);
+  List<StaffMember> get staff => List.unmodifiable(_staff);
+  List<SerfixNotification> get notifications =>
       List.unmodifiable(_notifications);
-  List<Map<String, dynamic>> get assets => List.unmodifiable(_assets);
-  List<Map<String, dynamic>> get technicianReport =>
+  List<CustomerAsset> get assets => List.unmodifiable(_assets);
+  List<TechnicianPerformance> get technicianReport =>
       List.unmodifiable(_technicianReport);
-  Map<String, dynamic> get summary => Map.unmodifiable(_summary);
+  DashboardSummary get summary => _summary;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
   /// Jumlah notifikasi belum dibaca (dari server bila tersedia).
   int get unreadCount =>
-      _serverUnreadCount ?? _notifications.where(isUnread).length;
+      _serverUnreadCount ?? _notifications.where((n) => !n.isRead).length;
 
   /// Notifikasi baru yang masuk selama aplikasi terbuka, untuk ditampilkan
   /// sebagai pemberitahuan in-app.
-  Stream<List<Map<String, dynamic>>> get incomingNotifications =>
+  Stream<List<SerfixNotification>> get incomingNotifications =>
       _incoming.stream;
 
   PushStatus get pushStatus => _pushStatus;
 
   /// Notifikasi push yang diketuk pengguna saat aplikasi di latar belakang;
   /// berisi `id`, `type`, dan `service_request_id` untuk navigasi.
-  Stream<Map<String, dynamic>> get openedPushNotifications =>
-      _openedPush.stream;
-
-  static bool isUnread(Map<String, dynamic> item) =>
-      item['is_read'] == 0 ||
-      item['is_read'] == false ||
-      item['is_read'] == '0';
-
-  static int _asInt(Object? value) =>
-      value is int ? value : int.tryParse('$value') ?? 0;
+  Stream<SerfixNotification> get openedPushNotifications => _openedPush.stream;
 
   Future<void> load(User user) async {
     stopRealtime();
@@ -154,7 +146,7 @@ class SerfixProvider extends ChangeNotifier {
       _notifications = [];
       _assets = [];
       _technicianReport = [];
-      _summary = {};
+      _summary = DashboardSummary.empty;
       _errorMessage = null;
       _serverUnreadCount = null;
       _notify();
@@ -178,7 +170,7 @@ class SerfixProvider extends ChangeNotifier {
       ]);
       final categories = results[0] as List<ServiceCategory>;
       final requests = results[1] as List<SerfixRequest>;
-      final summary = results[2] as Map<String, dynamic>;
+      final summary = results[2] as DashboardSummary;
       final syncState = results[3] as Map<String, dynamic>?;
       final notifications = await ApiService.getNotifications();
       var technicians = _technicians;
@@ -221,10 +213,10 @@ class SerfixProvider extends ChangeNotifier {
       await SessionService.saveSerfixCache({
         'requests': _requests.map((item) => item.toJson()).toList(),
         'categories': _categories.map((item) => item.toJson()).toList(),
-        'summary': _summary,
-        'notifications': _notifications,
-        'assets': _assets,
-        'technicianReport': _technicianReport,
+        'summary': _summary.toJson(),
+        'notifications': _notifications.map((n) => n.toJson()).toList(),
+        'assets': _assets.map((a) => a.toJson()).toList(),
+        'technicianReport': _technicianReport.map((t) => t.toJson()).toList(),
       });
     } catch (error) {
       // Refresh di latar belakang yang gagal tidak mengganti data yang tampil.
@@ -241,19 +233,16 @@ class SerfixProvider extends ChangeNotifier {
             .map((item) =>
                 ServiceCategory.fromJson(Map<String, dynamic>.from(item)))
             .toList();
-        _summary = Map<String, dynamic>.from(cached['summary'] as Map? ?? {});
-        _notifications = (cached['notifications'] as List? ?? [])
-            .whereType<Map>()
-            .map(Map<String, dynamic>.from)
-            .toList();
-        _assets = (cached['assets'] as List? ?? [])
-            .whereType<Map>()
-            .map(Map<String, dynamic>.from)
-            .toList();
-        _technicianReport = (cached['technicianReport'] as List? ?? [])
-            .whereType<Map>()
-            .map(Map<String, dynamic>.from)
-            .toList();
+        final cachedSummary = cached['summary'];
+        _summary = cachedSummary is Map
+            ? DashboardSummary.fromJson(
+                Map<String, dynamic>.from(cachedSummary))
+            : DashboardSummary.empty;
+        _notifications =
+            jsonList(cached['notifications'], SerfixNotification.fromJson);
+        _assets = jsonList(cached['assets'], CustomerAsset.fromJson);
+        _technicianReport = jsonList(
+            cached['technicianReport'], TechnicianPerformance.fromJson);
         _errorMessage =
             'Mode offline: menampilkan data terakhir yang tersimpan.';
       } else {
@@ -267,14 +256,14 @@ class SerfixProvider extends ChangeNotifier {
 
   void _applyNotificationState(Map<String, dynamic>? syncState) {
     final latestLoaded = _notifications.fold<int>(
-        0, (max, item) => _asInt(item['id']) > max ? _asInt(item['id']) : max);
+        0, (max, item) => item.id > max ? item.id : max);
     if (latestLoaded > _latestNotificationId) {
       _latestNotificationId = latestLoaded;
     }
     _notificationsPrimed = true;
     if (syncState != null) {
       _syncVersion = syncState['version']?.toString();
-      _serverUnreadCount = _asInt(syncState['unread_count']);
+      _serverUnreadCount = jsonIntOr(syncState['unread_count'], 0);
     } else {
       _serverUnreadCount = null;
     }
@@ -330,13 +319,13 @@ class SerfixProvider extends ChangeNotifier {
       _pollFailures = 0;
       var changed = false;
 
-      final latest = _asInt(state['latest_notification_id']);
+      final latest = jsonIntOr(state['latest_notification_id'], 0);
       if (latest > _latestNotificationId) {
         final previous = _latestNotificationId;
         _notifications = await ApiService.getNotifications();
         _latestNotificationId = latest;
         final fresh = _notifications
-            .where((item) => _asInt(item['id']) > previous && isUnread(item))
+            .where((item) => item.id > previous && !item.isRead)
             .toList();
         if (_notificationsPrimed && fresh.isNotEmpty && !_incoming.isClosed) {
           _incoming.add(fresh);
@@ -345,7 +334,7 @@ class SerfixProvider extends ChangeNotifier {
         changed = true;
       }
 
-      final unread = _asInt(state['unread_count']);
+      final unread = jsonIntOr(state['unread_count'], 0);
       if (unread != _serverUnreadCount) {
         _serverUnreadCount = unread;
         changed = true;
@@ -437,16 +426,20 @@ class SerfixProvider extends ChangeNotifier {
     _pushOpenedSub ??= _push.onMessageOpened.listen((data) {
       if (!_hasSession) return;
       unawaited(checkForUpdates());
-      if (!_openedPush.isClosed) _openedPush.add(pushDataToNotification(data));
+      if (!_openedPush.isClosed) {
+        _openedPush.add(SerfixNotification.fromPushData(data));
+      }
     });
   }
 
   /// Notifikasi push yang membuka aplikasi dari kondisi tertutup, bila ada.
-  Future<Map<String, dynamic>?> takeInitialPushNotification() async {
+  Future<SerfixNotification?> takeInitialPushNotification() async {
     if (!_push.isAvailable) return null;
     try {
       final data = await _push.takeInitialMessage();
-      return data == null || data.isEmpty ? null : pushDataToNotification(data);
+      return data == null || data.isEmpty
+          ? null
+          : SerfixNotification.fromPushData(data);
     } catch (_) {
       return null;
     }
@@ -642,15 +635,12 @@ class SerfixProvider extends ChangeNotifier {
   Future<void> readNotifications({int? id}) async {
     final before = _notifications;
     final unreadBefore = _serverUnreadCount;
-    final wasUnread = before.any(
-        (item) => (id == null || _asInt(item['id']) == id) && isUnread(item));
+    final wasUnread =
+        before.any((item) => (id == null || item.id == id) && !item.isRead);
     if (!wasUnread) return;
     _notifications = [
       for (final item in _notifications)
-        if (id == null || _asInt(item['id']) == id)
-          {...item, 'is_read': 1}
-        else
-          item,
+        if (id == null || item.id == id) item.copyWith(isRead: true) else item,
     ];
     if (_serverUnreadCount != null) {
       _serverUnreadCount =
@@ -760,7 +750,7 @@ class SerfixProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getAssets() => ApiService.getAssets();
+  Future<List<CustomerAsset>> getAssets() => ApiService.getAssets();
 
   Future<void> saveAsset({
     int? assetId,

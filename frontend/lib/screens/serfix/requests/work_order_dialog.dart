@@ -30,10 +30,8 @@ class _WorkOrderDialogState extends State<WorkOrderDialog> {
         TextEditingController(text: widget.request.workDescription ?? '');
     _notes = TextEditingController(text: widget.request.technicianNotes ?? '');
     for (final part in widget.request.parts) {
-      final id = (part['id'] as num?)?.toInt();
-      final quantity = (part['quantity'] as num?)?.toInt();
-      if (id != null && quantity != null && quantity > 0) {
-        _selected[id] = quantity;
+      if (part.quantity > 0) {
+        _selected[part.id] = part.quantity;
       }
     }
   }
