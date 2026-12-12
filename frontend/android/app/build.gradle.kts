@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -16,6 +17,35 @@ val keystoreProperties = Properties().apply {
     }
 }
 val hasReleaseKeystore = keystorePropertiesFile.exists()
+
+// Nilai --dart-define dari `flutter build`/`flutter run` (dikirim Flutter
+// sebagai daftar base64 dipisah koma).
+val dartDefines: Map<String, String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.filter { it.isNotBlank() }
+        ?.associate { encoded ->
+            val pair = String(Base64.getDecoder().decode(encoded), Charsets.UTF_8)
+                .split("=", limit = 2)
+            pair[0] to pair.getOrElse(1) { "" }
+        }
+        ?: emptyMap()
+
+// HTTP tanpa enkripsi (cleartext) hanya untuk pengembangan. Aturannya sama
+// dengan ApiConstants.allowCustomBaseUrl: build release dengan SERFIX_API_URL
+// HTTPS (build produksi, alamat server terkunci) melarang cleartext, sehingga
+// token dan password tidak pernah terkirim tanpa enkripsi. Debug/profile, dan
+// release tanpa SERFIX_API_URL (uji di HP lewat IP LAN), tetap mengizinkannya.
+val serfixApiUrl = dartDefines["SERFIX_API_URL"].orEmpty().trim()
+val releaseAllowsCleartext = serfixApiUrl.isEmpty() ||
+    dartDefines["SERFIX_ALLOW_CUSTOM_API"] == "true" ||
+    !serfixApiUrl.startsWith("https://", ignoreCase = true)
+if (serfixApiUrl.startsWith("http://", ignoreCase = true)) {
+    logger.warn(
+        "SerFix: SERFIX_API_URL memakai HTTP tanpa enkripsi. " +
+            "Gunakan HTTPS untuk build yang dipakai pengguna.",
+    )
+}
 
 fun requireKeystoreProperty(name: String): String =
     keystoreProperties.getProperty(name)?.takeIf { it.isNotBlank() }
@@ -43,6 +73,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Debug & profile: cleartext diizinkan (server lokal Laragon/LAN).
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
     }
 
     signingConfigs {
@@ -58,6 +90,7 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["usesCleartextTraffic"] = releaseAllowsCleartext.toString()
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

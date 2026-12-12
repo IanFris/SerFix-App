@@ -129,6 +129,8 @@ storeFile=../upload-keystore.jks
 
 Build release yang memakai `SERFIX_API_URL` **mengunci alamat server**: menu Base URL di halaman login dan Pengaturan disembunyikan, agar aplikasi tidak dapat diarahkan ke server palsu. Build debug, atau build release tanpa `SERFIX_API_URL` (misalnya uji di HP lewat IP LAN), tetap dapat mengubahnya. Untuk build staging yang perlu bisa diubah, tambahkan `--dart-define=SERFIX_ALLOW_CUSTOM_API=true`.
 
+Aturan yang sama berlaku untuk HTTP tanpa enkripsi (cleartext) di Android: build release dengan `SERFIX_API_URL` HTTPS **melarang** koneksi `http://`, sehingga token dan password selalu terenkripsi. Build debug/profile, build release tanpa `SERFIX_API_URL`, atau dengan `SERFIX_ALLOW_CUSTOM_API=true` tetap mengizinkannya untuk server lokal. Build dengan `SERFIX_API_URL` berawalan `http://` tetap berjalan, tetapi Gradle menampilkan peringatan.
+
 Token sesi login disimpan di penyimpanan aman perangkat (Android Keystore / iOS & macOS Keychain) melalui `flutter_secure_storage`, bukan di SharedPreferences. Build Linux memerlukan paket `libsecret-1-dev`.
 
 Aktifkan HTTPS pada server produksi, batasi akses folder `backups/`, dan ganti seluruh secret bawaan sebelum deployment.
