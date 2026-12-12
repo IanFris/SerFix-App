@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,13 +10,13 @@ import '../../../models/user.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../../../widgets/serfix_components.dart';
-import 'hero_card.dart';
 import '../main_tab.dart';
 import '../requests/request_actions.dart';
 import '../requests/request_card.dart';
 import '../serfix_helpers.dart';
 import '../sub_pages.dart';
 import '../widgets/serfix_common.dart';
+import 'hero_card.dart';
 
 class Dashboard extends StatelessWidget {
   const Dashboard({super.key, required this.user, required this.onNavigate});
@@ -249,7 +251,7 @@ class _QuickActionTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         child: InkWell(
           onTap: () {
-            HapticFeedback.selectionClick();
+            unawaited(HapticFeedback.selectionClick());
             onTap();
           },
           borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
@@ -326,7 +328,7 @@ class _ActiveServiceCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
       child: InkWell(
         onTap: () {
-          HapticFeedback.selectionClick();
+          unawaited(HapticFeedback.selectionClick());
           onTap();
         },
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -432,7 +434,7 @@ class _PromoBanner extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
-            HapticFeedback.selectionClick();
+            unawaited(HapticFeedback.selectionClick());
             onTap();
           },
           child: Ink(

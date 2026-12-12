@@ -73,7 +73,7 @@ class SessionService {
     final mutations = value == null
         ? <Map<String, dynamic>>[]
         : (jsonDecode(value) as List)
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map(Map<String, dynamic>.from)
             .toList();
     mutations.removeWhere((item) => item['id'] == mutation['id']);
@@ -87,7 +87,7 @@ class SessionService {
     if (value == null) return [];
     try {
       return (jsonDecode(value) as List)
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map(Map<String, dynamic>.from)
           .toList();
     } catch (_) {
@@ -104,7 +104,7 @@ class SessionService {
     if (value == null) return;
     try {
       final remaining = (jsonDecode(value) as List)
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map(Map<String, dynamic>.from)
           .where((item) => !ids.contains(item['id']?.toString()))
           .toList();

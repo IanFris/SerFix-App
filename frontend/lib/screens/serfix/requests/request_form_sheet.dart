@@ -85,7 +85,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
         widget.initialDeviceName!.trim().isNotEmpty) {
       _device.text = widget.initialDeviceName!.trim();
     }
-    _loadOptions();
+    unawaited(_loadOptions());
   }
 
   /// Area layanan dan alamat tersimpan bersifat pelengkap: bila gagal dimuat,
@@ -620,7 +620,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                                 ? null
                                 : () {
                                     _voucherController.text = v.code;
-                                    _applyVoucher(category.baseFee);
+                                    unawaited(_applyVoucher(category.baseFee));
                                   },
                           ),
                       ],

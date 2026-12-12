@@ -19,7 +19,7 @@ Future<void> showRequestTracking(BuildContext context, SerfixProvider provider,
     final status = orderStatusOf(request, viewer: provider.role);
     final eta = tracking?.etaMinutes;
     final heading = tracking?.isHeading ?? false;
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => SafeArea(

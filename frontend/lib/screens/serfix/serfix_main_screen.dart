@@ -115,15 +115,15 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _incomingSubscription?.cancel();
-    _openedPushSubscription?.cancel();
+    unawaited(_incomingSubscription?.cancel());
+    unawaited(_openedPushSubscription?.cancel());
     _serfix.stopRealtime();
     super.dispose();
   }
 
   void _showIncomingNotifications(List<SerfixNotification> items) {
     if (!mounted || items.isEmpty) return;
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     final latest = items.first;
     final title = items.length == 1
         ? (latest.title.isEmpty ? 'Notifikasi baru' : latest.title)
@@ -162,7 +162,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
             if (items.length == 1) {
               _openNotificationTarget(latest);
             } else {
-              _openNotifications(context);
+              unawaited(_openNotifications(context));
             }
           },
         ),
@@ -481,7 +481,8 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
   void _openNotificationTarget(SerfixNotification item) {
     // id 0: push tanpa notification_id, tidak ada yang ditandai dibaca.
     if (item.id > 0) {
-      _serfix.readNotifications(id: item.id).catchError((Object _) {});
+      unawaited(
+          _serfix.readNotifications(id: item.id).catchError((Object _) {}));
     }
     if (!mounted) return;
     final customer = _serfix.role == SerfixRole.customer;

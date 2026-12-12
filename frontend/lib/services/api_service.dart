@@ -110,7 +110,18 @@ class ApiService {
     if (value is! List) {
       throw const ApiException('Format daftar dari server tidak valid.');
     }
-    return value.whereType<Map>().map(Map<String, dynamic>.from).toList();
+    return value
+        .whereType<Map<dynamic, dynamic>>()
+        .map(Map<String, dynamic>.from)
+        .toList();
+  }
+
+  /// Objek JSON dari `data`. Aksi yang tidak mengembalikan apa pun (mis.
+  /// menonaktifkan 2FA) mengirim null; itu dianggap objek kosong.
+  static Map<String, dynamic> _mapObject(dynamic value) {
+    if (value == null) return <String, dynamic>{};
+    if (value is Map) return Map<String, dynamic>.from(value);
+    throw const ApiException('Format data dari server tidak valid.');
   }
 
   static Future<User> login(String email, String password,
@@ -461,7 +472,7 @@ class ApiService {
       .map(SerfixNotification.fromJson)
       .toList();
 
-  static Future<void> readNotifications({int? id}) async => await _postData(
+  static Future<void> readNotifications({int? id}) async => _postData(
       ApiConstants.enhancements,
       {'action': 'read_notifications', if (id != null) 'id': id});
 
@@ -482,7 +493,7 @@ class ApiService {
           .toList();
 
   static Future<void> sendMessage(int requestId, String message) async =>
-      await _postData(ApiConstants.enhancements,
+      _postData(ApiConstants.enhancements,
           {'action': 'message', 'request_id': requestId, 'message': message});
 
   static Future<RequestTracking?> getTracking(int requestId) async {
@@ -501,7 +512,7 @@ class ApiService {
     int? etaMinutes,
     String note = '',
   }) async =>
-      await _postData(ApiConstants.enhancements, {
+      _postData(ApiConstants.enhancements, {
         'action': 'tracking',
         'request_id': requestId,
         'status': status,
@@ -523,7 +534,7 @@ class ApiService {
     required String fileName,
     required String base64,
   }) async =>
-      await _postData(ApiConstants.enhancements, {
+      _postData(ApiConstants.enhancements, {
         'action': 'attachment',
         'request_id': requestId,
         'kind': kind,
@@ -533,7 +544,7 @@ class ApiService {
 
   static Future<void> rescheduleRequest(
           int requestId, DateTime scheduledAt) async =>
-      await _postData(ApiConstants.enhancements, {
+      _postData(ApiConstants.enhancements, {
         'action': 'reschedule',
         'request_id': requestId,
         'scheduled_at': scheduledAt.toIso8601String(),
@@ -549,7 +560,7 @@ class ApiService {
 
   static Future<void> saveReview(
           int requestId, int rating, String review) async =>
-      await _postData(ApiConstants.enhancements, {
+      _postData(ApiConstants.enhancements, {
         'action': 'review',
         'request_id': requestId,
         'rating': rating,
@@ -606,7 +617,7 @@ class ApiService {
       });
 
   static Future<Map<String, dynamic>> setTwoFactor(bool enabled) async =>
-      Map<String, dynamic>.from(await _postData(ApiConstants.enhancements,
+      _mapObject(await _postData(ApiConstants.enhancements,
           {'action': 'two_factor', 'enabled': enabled}));
 
   static Future<List<CustomerAddress>> getAddresses() async =>
@@ -628,22 +639,22 @@ class ApiService {
 
   static Future<VoucherValidation> validateVoucher(
           String code, double amount) async =>
-      VoucherValidation.fromJson(Map<String, dynamic>.from(await _getData(
+      VoucherValidation.fromJson(_mapObject(await _getData(
           '${ApiConstants.enhancements}?action=validate_voucher&code=${Uri.encodeQueryComponent(code)}&amount=$amount')));
 
   static Future<void> saveVoucher(Map<String, dynamic> voucher) =>
       _postData(ApiConstants.enhancements, {...voucher, 'action': 'voucher'});
 
   static Future<LoyaltySummary> getLoyalty() async =>
-      LoyaltySummary.fromJson(Map<String, dynamic>.from(
+      LoyaltySummary.fromJson(_mapObject(
           await _getData('${ApiConstants.enhancements}?action=loyalty')));
 
   static Future<Map<String, dynamic>> redeemLoyalty(int points) async =>
-      Map<String, dynamic>.from(await _postData(ApiConstants.enhancements,
+      _mapObject(await _postData(ApiConstants.enhancements,
           {'action': 'redeem_loyalty', 'points': points}));
 
   static Future<ReferralInfo> getReferral() async =>
-      ReferralInfo.fromJson(Map<String, dynamic>.from(
+      ReferralInfo.fromJson(_mapObject(
           await _getData('${ApiConstants.enhancements}?action=referral')));
 
   static Future<void> useReferral(String code) => _postData(
@@ -778,9 +789,8 @@ class ApiService {
           .map(BackupJob.fromJson)
           .toList();
 
-  static Future<Map<String, dynamic>> triggerBackup() async =>
-      Map<String, dynamic>.from(
-          await _postData(ApiConstants.enhancements, {'action': 'backup'}));
+  static Future<Map<String, dynamic>> triggerBackup() async => _mapObject(
+      await _postData(ApiConstants.enhancements, {'action': 'backup'}));
 
   static Future<List<Map<String, dynamic>>> getReports(
       {String from = '', String to = '', String format = 'json'}) async {
@@ -805,7 +815,7 @@ class ApiService {
         'to': to,
       },
     );
-    return Map<String, dynamic>.from(await _getData(uri.toString()));
+    return _mapObject(await _getData(uri.toString()));
   }
 
   static Future<void> saveAsset({

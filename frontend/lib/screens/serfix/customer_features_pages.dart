@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -270,8 +272,8 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
                             onSelected: (value) {
-                              if (value == 'edit') _editAddress(addr);
-                              if (value == 'delete' && id > 0) _deleteAddress(id);
+                              if (value == 'edit') unawaited(_editAddress(addr));
+                              if (value == 'delete' && id > 0) unawaited(_deleteAddress(id));
                             },
                             itemBuilder: (_) => const [
                               PopupMenuItem(value: 'edit', child: Text('Ubah')),
@@ -448,7 +450,7 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                               IconButton(
                                 tooltip: 'Salin kode',
                                 onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: refCode));
+                                  unawaited(Clipboard.setData(ClipboardData(text: refCode)));
                                   _showSnack(context, 'Kode referral disalin.');
                                 },
                                 icon: const Icon(Icons.copy),
@@ -494,8 +496,8 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                             tooltip: 'Salin kode voucher',
                             icon: const Icon(Icons.copy),
                             onPressed: () {
-                              Clipboard.setData(
-                                  ClipboardData(text: v.code));
+                              unawaited(Clipboard.setData(
+                                  ClipboardData(text: v.code)));
                               _showSnack(context, 'Kode ${v.code} disalin.');
                             },
                           ),

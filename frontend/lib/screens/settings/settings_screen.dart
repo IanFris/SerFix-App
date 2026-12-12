@@ -183,7 +183,7 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _showReferral(BuildContext context) async {
     final result = await context.read<SerfixProvider>().getReferral();
     if (!context.mounted) return;
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Kode referral'),

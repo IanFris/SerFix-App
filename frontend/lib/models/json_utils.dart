@@ -65,7 +65,7 @@ DateTime? jsonDateOrNull(Object? value) =>
 List<T> jsonList<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
     value is List
         ? value
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map((item) => parse(Map<String, dynamic>.from(item)))
             .toList()
         : <T>[];

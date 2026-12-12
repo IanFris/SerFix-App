@@ -343,9 +343,9 @@ class _FakePush implements PushMessaging {
   final opened = StreamController<Map<String, dynamic>>.broadcast();
 
   void close() {
-    refresh.close();
-    foreground.close();
-    opened.close();
+    unawaited(refresh.close());
+    unawaited(foreground.close());
+    unawaited(opened.close());
   }
 
   @override

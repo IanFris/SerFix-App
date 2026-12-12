@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -103,7 +105,7 @@ class _SerfixPrimaryButtonState extends State<SerfixPrimaryButton> {
           child: FilledButton(
             onPressed: enabled
                 ? () {
-                    HapticFeedback.selectionClick();
+                    unawaited(HapticFeedback.selectionClick());
                     widget.onPressed!();
                   }
                 : null,
@@ -220,7 +222,7 @@ class SerfixServiceCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
         child: InkWell(
           onTap: () {
-            HapticFeedback.selectionClick();
+            unawaited(HapticFeedback.selectionClick());
             onTap();
           },
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
@@ -408,7 +410,7 @@ class SerfixBottomNavigation extends StatelessWidget {
                 label: item.label,
                 child: InkWell(
                   onTap: () {
-                    HapticFeedback.selectionClick();
+                    unawaited(HapticFeedback.selectionClick());
                     onSelected(index);
                   },
                   child: Padding(

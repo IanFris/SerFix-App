@@ -234,7 +234,7 @@ class AssetList extends StatelessWidget {
                       trailing: PopupMenuButton<String>(
                         onSelected: (value) {
                           if (value == 'qr') {
-                            showDialog<void>(
+                            unawaited(showDialog<void>(
                               context: context,
                               builder: (_) => AlertDialog(
                                 title: Text(asset.name.isEmpty
@@ -256,12 +256,12 @@ class AssetList extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                            );
+                            ));
                           } else if (value == 'edit') {
-                            _saveAsset(context, existing: asset);
+                            unawaited(_saveAsset(context, existing: asset));
                           } else if (value == 'delete' && id > 0) {
-                            runWithFeedback(
-                                context, () => provider.deleteAsset(id));
+                            unawaited(runWithFeedback(
+                                context, () => provider.deleteAsset(id)));
                           }
                         },
                         itemBuilder: (_) => const [

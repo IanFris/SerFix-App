@@ -8,13 +8,13 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/serfix_components.dart';
 import '../../settings/settings_screen.dart';
-import '../customer_features_pages.dart';
-import '../staff_operations_pages.dart';
-import 'asset_list.dart';
 import '../admin/admin_lists.dart';
 import '../admin/area_management_list.dart';
+import '../customer_features_pages.dart';
 import '../serfix_helpers.dart';
+import '../staff_operations_pages.dart';
 import '../widgets/serfix_common.dart';
+import 'asset_list.dart';
 
 class AccountPage extends StatelessWidget {
   const AccountPage({super.key, required this.user});
@@ -88,7 +88,7 @@ class AccountPage extends StatelessWidget {
                   'Check-in/out GPS, jadwal shift, dan urutan kunjungan'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
+                MaterialPageRoute<void>(
                     builder: (_) => const TechnicianOperationsPage()),
               ),
             ),
@@ -109,7 +109,7 @@ class AccountPage extends StatelessWidget {
                       const Text('Kelola alamat rumah/kantor & titik GPS'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const CustomerAddressesPage()),
                   ),
                 ),
@@ -122,7 +122,7 @@ class AccountPage extends StatelessWidget {
                       const Text('Tukar poin, lihat promo, dan kode referral'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const CustomerRewardsPage()),
                   ),
                 ),
@@ -135,7 +135,7 @@ class AccountPage extends StatelessWidget {
                       const Text('Jadwal cuci & perawatan rutin otomatis'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const CustomerSubscriptionsPage()),
                   ),
                 ),
@@ -190,7 +190,7 @@ class AccountPage extends StatelessWidget {
                       const Text('Buat kode diskon nominal atau persentase'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const AdminVouchersPage()),
                   ),
                 ),
@@ -203,7 +203,7 @@ class AccountPage extends StatelessWidget {
                       'Tinjau pengajuan pembatalan dan proses refund'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const AdminCancellationsRefundsPage()),
                   ),
                 ),
@@ -216,7 +216,7 @@ class AccountPage extends StatelessWidget {
                       'Pantau absensi teknisi, atur shift dan rute harian'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const AdminWorkforcePage()),
                   ),
                 ),
@@ -229,7 +229,7 @@ class AccountPage extends StatelessWidget {
                       'Export laporan bulanan, log aktivitas, dan cadangan database'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                         builder: (_) => const AdminAuditReportsPage()),
                   ),
                 ),
@@ -243,7 +243,7 @@ class AccountPage extends StatelessWidget {
                         'Tambah/ubah kategori servis, tarif dasar, durasi & garansi'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
+                      MaterialPageRoute<void>(
                           builder: (_) => const AdminCatalogPage()),
                     ),
                   ),
@@ -255,7 +255,7 @@ class AccountPage extends StatelessWidget {
         const SizedBox(height: AppSpacing.x6),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
           ),
           icon: const Icon(Icons.settings_outlined),
           label: const Text('Pengaturan & privasi'),

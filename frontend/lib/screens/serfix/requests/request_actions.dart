@@ -6,10 +6,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../providers/serfix_provider.dart';
+import '../serfix_helpers.dart';
 import 'assignment_dialog.dart';
 import 'request_form_sheet.dart';
 import 'work_order_dialog.dart';
-import '../serfix_helpers.dart';
 
 Future<void> showRequestForm(
   BuildContext context, {
@@ -251,8 +251,8 @@ Future<void> startPayment(
                         children: [
                           OutlinedButton.icon(
                             onPressed: () {
-                              Clipboard.setData(
-                                  ClipboardData(text: checkoutUrl));
+                              unawaited(Clipboard.setData(
+                                  ClipboardData(text: checkoutUrl)));
                               showSerfixMessage(
                                   qrContext, 'Link checkout disalin.');
                             },

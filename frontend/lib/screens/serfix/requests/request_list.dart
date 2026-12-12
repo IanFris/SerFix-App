@@ -6,9 +6,9 @@ import 'package:provider/provider.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../../../widgets/serfix_components.dart';
+import '../serfix_helpers.dart';
 import 'request_actions.dart';
 import 'request_card.dart';
-import '../serfix_helpers.dart';
 
 class RequestList extends StatefulWidget {
   const RequestList({super.key});
@@ -64,7 +64,7 @@ class _RequestListState extends State<RequestList> {
 
   void _applyFilters() {
     if (_needsServer) {
-      _fetchFiltered();
+      unawaited(_fetchFiltered());
     } else {
       setState(() {
         _serverResults = null;

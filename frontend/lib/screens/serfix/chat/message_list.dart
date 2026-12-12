@@ -155,7 +155,7 @@ class _ChatScreenState extends State<_ChatScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    unawaited(_load());
     // Pesan baru dari lawan bicara muncul otomatis selama layar chat terbuka.
     _refreshTimer = Timer.periodic(
         const Duration(seconds: 5), (_) => _load(background: true));

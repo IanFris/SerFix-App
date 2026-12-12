@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -127,7 +129,7 @@ class HeroCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                     child: InkWell(
                       onTap: () {
-                        HapticFeedback.selectionClick();
+                        unawaited(HapticFeedback.selectionClick());
                         onPressed();
                       },
                       borderRadius: BorderRadius.circular(AppSpacing.radiusMd),

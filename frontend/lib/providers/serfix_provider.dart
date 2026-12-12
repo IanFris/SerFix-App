@@ -376,11 +376,11 @@ class SerfixProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     stopRealtime();
-    _incoming.close();
-    _tokenRefreshSub?.cancel();
-    _pushMessageSub?.cancel();
-    _pushOpenedSub?.cancel();
-    _openedPush.close();
+    unawaited(_incoming.close());
+    unawaited(_tokenRefreshSub?.cancel());
+    unawaited(_pushMessageSub?.cancel());
+    unawaited(_pushOpenedSub?.cancel());
+    unawaited(_openedPush.close());
     super.dispose();
   }
 }

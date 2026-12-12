@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -73,7 +75,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   void _next() {
     if (_currentPage == _pages.length - 1) {
-      _complete();
+      unawaited(_complete());
       return;
     }
     _pageController.nextPage(
