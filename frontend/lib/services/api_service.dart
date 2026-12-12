@@ -556,7 +556,7 @@ class ApiService {
         'review': review,
       });
 
-  static Future<Map<String, dynamic>> createGatewayPayment(
+  static Future<GatewayTransaction> createGatewayPayment(
     int requestId,
     String provider,
   ) async {
@@ -565,7 +565,10 @@ class ApiService {
       'request_id': requestId,
       'provider': provider,
     });
-    return data is Map ? Map<String, dynamic>.from(data) : {};
+    if (data is! Map) {
+      throw const ApiException('Format transaksi gateway tidak valid.');
+    }
+    return GatewayTransaction.fromJson(Map<String, dynamic>.from(data));
   }
 
   static Future<void> registerPushDevice(String token, String platform,
@@ -586,9 +589,11 @@ class ApiService {
           .map(CustomerAsset.fromJson)
           .toList();
 
-  static Future<Map<String, dynamic>> getProfile() async {
+  static Future<UserProfile> getProfile() async {
     final data = await _getData('${ApiConstants.enhancements}?action=profile');
-    return data is Map ? Map<String, dynamic>.from(data) : {};
+    return data is Map
+        ? UserProfile.fromJson(Map<String, dynamic>.from(data))
+        : const UserProfile(id: 0);
   }
 
   static Future<void> saveProfile(
@@ -604,8 +609,10 @@ class ApiService {
       Map<String, dynamic>.from(await _postData(ApiConstants.enhancements,
           {'action': 'two_factor', 'enabled': enabled}));
 
-  static Future<List<Map<String, dynamic>>> getAddresses() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=addresses'));
+  static Future<List<CustomerAddress>> getAddresses() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=addresses'))
+          .map(CustomerAddress.fromJson)
+          .toList();
 
   static Future<void> saveAddress(Map<String, dynamic> address) =>
       _postData(ApiConstants.enhancements, {...address, 'action': 'address'});
@@ -614,43 +621,48 @@ class ApiService {
       ApiConstants.enhancements,
       {'action': 'delete_address', 'address_id': addressId});
 
-  static Future<List<Map<String, dynamic>>> getVouchers() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=vouchers'));
+  static Future<List<Voucher>> getVouchers() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=vouchers'))
+          .map(Voucher.fromJson)
+          .toList();
 
-  static Future<Map<String, dynamic>> validateVoucher(
+  static Future<VoucherValidation> validateVoucher(
           String code, double amount) async =>
-      Map<String, dynamic>.from(await _getData(
-          '${ApiConstants.enhancements}?action=validate_voucher&code=${Uri.encodeQueryComponent(code)}&amount=$amount'));
+      VoucherValidation.fromJson(Map<String, dynamic>.from(await _getData(
+          '${ApiConstants.enhancements}?action=validate_voucher&code=${Uri.encodeQueryComponent(code)}&amount=$amount')));
 
   static Future<void> saveVoucher(Map<String, dynamic> voucher) =>
       _postData(ApiConstants.enhancements, {...voucher, 'action': 'voucher'});
 
-  static Future<Map<String, dynamic>> getLoyalty() async =>
-      Map<String, dynamic>.from(
-          await _getData('${ApiConstants.enhancements}?action=loyalty'));
+  static Future<LoyaltySummary> getLoyalty() async =>
+      LoyaltySummary.fromJson(Map<String, dynamic>.from(
+          await _getData('${ApiConstants.enhancements}?action=loyalty')));
 
   static Future<Map<String, dynamic>> redeemLoyalty(int points) async =>
       Map<String, dynamic>.from(await _postData(ApiConstants.enhancements,
           {'action': 'redeem_loyalty', 'points': points}));
 
-  static Future<Map<String, dynamic>> getReferral() async =>
-      Map<String, dynamic>.from(
-          await _getData('${ApiConstants.enhancements}?action=referral'));
+  static Future<ReferralInfo> getReferral() async =>
+      ReferralInfo.fromJson(Map<String, dynamic>.from(
+          await _getData('${ApiConstants.enhancements}?action=referral')));
 
   static Future<void> useReferral(String code) => _postData(
       ApiConstants.enhancements, {'action': 'referral_use', 'code': code});
 
-  static Future<List<Map<String, dynamic>>> getSubscriptions() async =>
-      _mapList(
-          await _getData('${ApiConstants.enhancements}?action=subscriptions'));
+  static Future<List<MaintenanceSubscription>> getSubscriptions() async =>
+      _mapList(await _getData(
+              '${ApiConstants.enhancements}?action=subscriptions'))
+          .map(MaintenanceSubscription.fromJson)
+          .toList();
 
   static Future<void> saveSubscription(Map<String, dynamic> subscription) =>
       _postData(ApiConstants.enhancements,
           {...subscription, 'action': 'subscription'});
 
-  static Future<List<Map<String, dynamic>>> getCancellations() async =>
-      _mapList(
-          await _getData('${ApiConstants.enhancements}?action=cancellations'));
+  static Future<List<CancellationRequest>> getCancellations() async => _mapList(
+          await _getData('${ApiConstants.enhancements}?action=cancellations'))
+      .map(CancellationRequest.fromJson)
+      .toList();
 
   static Future<void> requestCancellation(int requestId, String reason) =>
       _postData(ApiConstants.enhancements, {
@@ -669,8 +681,10 @@ class ApiService {
         'notes': notes,
       });
 
-  static Future<List<Map<String, dynamic>>> getRefunds() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=refunds'));
+  static Future<List<Refund>> getRefunds() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=refunds'))
+          .map(Refund.fromJson)
+          .toList();
 
   static Future<void> processRefund(
           int refundId, String status, String reference) =>
@@ -681,8 +695,10 @@ class ApiService {
         'reference': reference,
       });
 
-  static Future<List<Map<String, dynamic>>> getAttendance() async => _mapList(
-      await _getData('${ApiConstants.enhancements}?action=attendance'));
+  static Future<List<AttendanceRecord>> getAttendance() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=attendance'))
+          .map(AttendanceRecord.fromJson)
+          .toList();
 
   static Future<void> attendanceCheckin(
           {double? latitude, double? longitude}) =>
@@ -700,8 +716,10 @@ class ApiService {
         if (longitude != null) 'longitude': longitude,
       });
 
-  static Future<List<Map<String, dynamic>>> getShifts() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=shifts'));
+  static Future<List<ShiftAssignment>> getShifts() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=shifts'))
+          .map(ShiftAssignment.fromJson)
+          .toList();
 
   static Future<void> saveShift({
     required String name,
@@ -721,7 +739,7 @@ class ApiService {
         'work_date': workDate,
       });
 
-  static Future<Map<String, dynamic>?> getRoute(
+  static Future<TechnicianRoute?> getRoute(
       {String date = '', int? technicianId}) async {
     final uri = Uri.parse(ApiConstants.enhancements).replace(
       queryParameters: {
@@ -731,7 +749,9 @@ class ApiService {
       },
     );
     final data = await _getData(uri.toString());
-    return data is Map ? Map<String, dynamic>.from(data) : null;
+    return data is Map
+        ? TechnicianRoute.fromJson(Map<String, dynamic>.from(data))
+        : null;
   }
 
   static Future<void> saveRoute({
@@ -748,11 +768,15 @@ class ApiService {
         if (distanceKm != null) 'distance_km': distanceKm,
       });
 
-  static Future<List<Map<String, dynamic>>> getAuditLogs() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=audit'));
+  static Future<List<AuditLogEntry>> getAuditLogs() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=audit'))
+          .map(AuditLogEntry.fromJson)
+          .toList();
 
-  static Future<List<Map<String, dynamic>>> getBackups() async =>
-      _mapList(await _getData('${ApiConstants.enhancements}?action=backups'));
+  static Future<List<BackupJob>> getBackups() async =>
+      _mapList(await _getData('${ApiConstants.enhancements}?action=backups'))
+          .map(BackupJob.fromJson)
+          .toList();
 
   static Future<Map<String, dynamic>> triggerBackup() async =>
       Map<String, dynamic>.from(

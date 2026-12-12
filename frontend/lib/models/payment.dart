@@ -54,3 +54,34 @@ class Payment {
         'customer_name': customerName,
       };
 }
+
+/// Transaksi payment gateway yang baru dibuat (payments action=gateway_create).
+class GatewayTransaction {
+  const GatewayTransaction({
+    this.paymentId,
+    this.reference = '',
+    this.provider = '',
+    this.amount = 0,
+    this.status = 'pending',
+    this.checkoutUrl = '',
+  });
+
+  final int? paymentId;
+  final String reference;
+  final String provider;
+  final double amount;
+  final String status;
+
+  /// Kosong bila gateway belum dikonfigurasi di server (mode simulasi).
+  final String checkoutUrl;
+
+  factory GatewayTransaction.fromJson(Map<String, dynamic> json) =>
+      GatewayTransaction(
+        paymentId: jsonIntOrNull(json['payment_id']),
+        reference: jsonString(json['gateway_reference']),
+        provider: jsonString(json['provider']),
+        amount: jsonDoubleOrNull(json['amount']) ?? 0,
+        status: jsonString(json['status'], 'pending'),
+        checkoutUrl: jsonString(json['checkout_url']),
+      );
+}

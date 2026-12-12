@@ -44,8 +44,8 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
   XFile? _photo;
   Uint8List? _photoBytes;
   List<ServiceArea> _areas = [];
-  List<Map<String, dynamic>> _addresses = [];
-  List<Map<String, dynamic>> _vouchers = [];
+  List<CustomerAddress> _addresses = [];
+  List<Voucher> _vouchers = [];
   double _voucherDiscount = 0;
   String? _appliedVoucherCode;
   String? _voucherStatusMessage;
@@ -100,7 +100,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
       final addresses = await provider.getAddresses();
       if (!mounted) return;
       setState(() => _addresses = addresses);
-      final preferred = addresses.where((a) => '${a['is_default']}' == '1');
+      final preferred = addresses.where((a) => a.isDefault);
       if (preferred.isNotEmpty && _address.text.isEmpty) {
         _useAddress(preferred.first);
       }
@@ -140,9 +140,8 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
           await context.read<SerfixProvider>().validateVoucher(code, baseFee);
       if (!mounted) return;
       setState(() {
-        _appliedVoucherCode = res['code']?.toString() ?? code.toUpperCase();
-        _voucherDiscount =
-            double.tryParse('${res['discount_amount'] ?? 0}') ?? 0;
+        _appliedVoucherCode = res.code.isEmpty ? code.toUpperCase() : res.code;
+        _voucherDiscount = res.discountAmount;
         _voucherStatusMessage =
             'Voucher $_appliedVoucherCode diterapkan (-${formatRupiah(_voucherDiscount)})';
       });
@@ -251,9 +250,9 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
       : DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day,
           _selectedTime!.hour, _selectedTime!.minute);
 
-  void _useAddress(Map<String, dynamic> address) {
-    _address.text = address['address']?.toString() ?? '';
-    final area = address['area']?.toString() ?? '';
+  void _useAddress(CustomerAddress address) {
+    _address.text = address.address;
+    final area = address.area;
     if (area.isNotEmpty) _area.text = area;
     setState(() {});
   }
@@ -530,8 +529,9 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                           ActionChip(
                             avatar:
                                 const Icon(Icons.bookmark_outline, size: 18),
-                            label: Text(address['label']?.toString() ??
-                                'Alamat tersimpan'),
+                            label: Text(address.label.isEmpty
+                                ? 'Alamat tersimpan'
+                                : address.label),
                             onPressed: () => _useAddress(address),
                           ),
                       ],
@@ -615,12 +615,11 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                           ActionChip(
                             avatar: const Icon(Icons.local_offer_outlined,
                                 size: 16),
-                            label: Text('${v['code']}'),
+                            label: Text(v.code),
                             onPressed: category == null
                                 ? null
                                 : () {
-                                    _voucherController.text =
-                                        '${v['code'] ?? ''}';
+                                    _voucherController.text = v.code;
                                     _applyVoucher(category.baseFee);
                                   },
                           ),

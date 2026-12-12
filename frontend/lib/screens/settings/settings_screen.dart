@@ -94,11 +94,9 @@ class SettingsScreen extends StatelessWidget {
     final provider = context.read<SerfixProvider>();
     final profile = await provider.getProfile();
     if (!context.mounted) return;
-    final name = TextEditingController(text: profile['name']?.toString() ?? '');
-    final phone =
-        TextEditingController(text: profile['phone']?.toString() ?? '');
-    final emergency = TextEditingController(
-        text: profile['emergency_phone']?.toString() ?? '');
+    final name = TextEditingController(text: profile.name);
+    final phone = TextEditingController(text: profile.phone);
+    final emergency = TextEditingController(text: profile.emergencyPhone);
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -152,8 +150,7 @@ class SettingsScreen extends StatelessWidget {
     final provider = context.read<SerfixProvider>();
     final profile = await provider.getProfile();
     if (!context.mounted) return;
-    final enabled = profile['two_factor_enabled'] == 1 ||
-        profile['two_factor_enabled'] == true;
+    final enabled = profile.twoFactorEnabled;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -190,7 +187,7 @@ class SettingsScreen extends StatelessWidget {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Kode referral'),
-        content: SelectableText(result['code']?.toString() ?? '-'),
+        content: SelectableText(result.code.isEmpty ? '-' : result.code),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
@@ -580,8 +577,8 @@ class _PushSettingTileState extends State<_PushSettingTile> {
   @override
   Widget build(BuildContext context) {
     final status = context.watch<SerfixProvider>().pushStatus;
-    final configurable = status != PushStatus.notConfigured &&
-        status != PushStatus.unsupported;
+    final configurable =
+        status != PushStatus.notConfigured && status != PushStatus.unsupported;
     final enabled = configurable && status != PushStatus.disabled;
     return SwitchListTile(
       secondary: Icon(enabled

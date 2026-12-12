@@ -12,6 +12,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/serfix_provider.dart';
 import '../../widgets/serfix_components.dart';
+import 'serfix_helpers.dart';
 
 String _fmtMoney(num amount) {
   final value = amount.round().toString();
@@ -22,6 +23,10 @@ String _fmtMoney(num amount) {
   }
   return 'Rp $grouped';
 }
+
+/// Tanggal-waktu untuk daftar; [fallback] bila kosong.
+String _fmtWhen(DateTime? value, [String fallback = '-']) =>
+    value == null ? fallback : formatDateTime(value);
 
 void _toast(BuildContext context, String text, {bool error = false}) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -46,8 +51,8 @@ class AdminCancellationsRefundsPage extends StatefulWidget {
 
 class _AdminCancellationsRefundsPageState
     extends State<AdminCancellationsRefundsPage> {
-  List<Map<String, dynamic>> _cancellations = [];
-  List<Map<String, dynamic>> _refunds = [];
+  List<CancellationRequest> _cancellations = [];
+  List<Refund> _refunds = [];
   bool _loading = true;
 
   @override
@@ -66,8 +71,8 @@ class _AdminCancellationsRefundsPageState
       ]);
       if (!mounted) return;
       setState(() {
-        _cancellations = results[0];
-        _refunds = results[1];
+        _cancellations = results[0] as List<CancellationRequest>;
+        _refunds = results[1] as List<Refund>;
       });
     } catch (error) {
       if (mounted) _toast(context, error.toString(), error: true);
@@ -76,8 +81,8 @@ class _AdminCancellationsRefundsPageState
     }
   }
 
-  Future<void> _decideCancellation(Map<String, dynamic> item) async {
-    final id = int.tryParse('${item['id']}') ?? 0;
+  Future<void> _decideCancellation(CancellationRequest item) async {
+    final id = item.id;
     if (id < 1) return;
     String decision = 'approved';
     final refundCtrl = TextEditingController(text: '0');
@@ -86,7 +91,7 @@ class _AdminCancellationsRefundsPageState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text('Proses pembatalan #${item['service_request_id']}'),
+          title: Text('Proses pembatalan #${item.requestId}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -147,8 +152,8 @@ class _AdminCancellationsRefundsPageState
     notesCtrl.dispose();
   }
 
-  Future<void> _processRefund(Map<String, dynamic> item) async {
-    final id = int.tryParse('${item['id']}') ?? 0;
+  Future<void> _processRefund(Refund item) async {
+    final id = item.id;
     if (id < 1) return;
     String status = 'processed';
     final refCtrl = TextEditingController();
@@ -156,7 +161,7 @@ class _AdminCancellationsRefundsPageState
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text('Proses refund ${_fmtMoney(num.tryParse('${item['amount']}') ?? 0)}'),
+          title: Text('Proses refund ${_fmtMoney(item.amount)}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -226,15 +231,15 @@ class _AdminCancellationsRefundsPageState
                     )
                   else
                     ..._cancellations.map((c) {
-                      final pending = c['status'] == 'pending';
+                      final pending = c.isPending;
                       return Card(
                         child: ListTile(
                           leading: const Icon(Icons.cancel_schedule_send_outlined,
                               color: AppColors.primary),
                           title: Text(
-                              'Pesanan #${c['service_request_id']} · ${c['customer_name']}'),
+                              'Pesanan #${c.requestId} · ${c.customerName}'),
                           subtitle: Text(
-                              '${c['device_name']} · Alasan: ${c['reason']}\nStatus: ${c['status']}'),
+                              '${c.deviceName} · Alasan: ${c.reason}\nStatus: ${c.status}'),
                           isThreeLine: true,
                           trailing: pending
                               ? FilledButton.tonal(
@@ -258,16 +263,16 @@ class _AdminCancellationsRefundsPageState
                     )
                   else
                     ..._refunds.map((r) {
-                      final pending = r['status'] == 'pending';
+                      final pending = r.isPending;
                       return Card(
                         child: ListTile(
                           leading: const Icon(Icons.currency_exchange_outlined,
                               color: AppColors.primary),
                           title: Text(
-                              '${_fmtMoney(num.tryParse('${r['amount']}') ?? 0)} · ${r['customer_name'] ?? 'Pelanggan'}'),
+                              '${_fmtMoney(r.amount)} · ${r.customerName ?? 'Pelanggan'}'),
                           subtitle: Text(
-                              'Pesanan #${r['service_request_id'] ?? '-'} · Status: ${r['status']}'
-                              '${(r['reference']?.toString().isNotEmpty ?? false) ? ' · Ref: ${r['reference']}' : ''}'),
+                              'Pesanan #${r.requestId ?? '-'} · Status: ${r.status}'
+                              '${r.reference.isNotEmpty ? ' · Ref: ${r.reference}' : ''}'),
                           trailing: pending
                               ? FilledButton.tonal(
                                   onPressed: () => _processRefund(r),
@@ -297,9 +302,9 @@ class TechnicianOperationsPage extends StatefulWidget {
 }
 
 class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
-  List<Map<String, dynamic>> _attendance = [];
-  List<Map<String, dynamic>> _shifts = [];
-  Map<String, dynamic>? _route;
+  List<AttendanceRecord> _attendance = [];
+  List<ShiftAssignment> _shifts = [];
+  TechnicianRoute? _route;
   bool _loading = true;
   bool _submitting = false;
 
@@ -323,15 +328,15 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
       ]);
       if (!mounted) return;
       final myId = context.read<AuthProvider>().currentUser?.id;
-      final allShifts = results[1] as List<Map<String, dynamic>>;
+      final allShifts = results[1] as List<ShiftAssignment>;
       setState(() {
-        _attendance = results[0] as List<Map<String, dynamic>>;
+        _attendance = results[0] as List<AttendanceRecord>;
         _shifts = myId == null
             ? allShifts
             : allShifts
-                .where((s) => int.tryParse('${s['technician_id']}') == myId)
+                .where((s) => s.technicianId == myId)
                 .toList();
-        _route = results[2] as Map<String, dynamic>?;
+        _route = results[2] as TechnicianRoute?;
       });
     } catch (error) {
       if (mounted) _toast(context, error.toString(), error: true);
@@ -387,22 +392,11 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
     }
   }
 
-  List<dynamic> _parseSequence(Object? raw) {
-    if (raw is List) return raw;
-    if (raw is String && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) return decoded;
-      } catch (_) {}
-    }
-    return const [];
-  }
-
   @override
   Widget build(BuildContext context) {
     final openSession =
-        _attendance.any((a) => a['checkout_at'] == null);
-    final routeSteps = _parseSequence(_route?['sequence_json']);
+        _attendance.any((a) => a.isOpen);
+    final routeSteps = _route?.stops ?? const <String>[];
 
     return Scaffold(
       appBar: const SerfixAppBar(title: 'Absensi, Shift & Rute'),
@@ -461,9 +455,9 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (_route?['optimized_distance_km'] != null)
+                                if (_route?.optimizedDistanceKm != null)
                                   Text(
-                                      'Estimasi jarak: ${_route!['optimized_distance_km']} km'),
+                                      'Estimasi jarak: ${_route!.optimizedDistanceKm} km'),
                                 const SizedBox(height: 8),
                                 for (var i = 0; i < routeSteps.length; i++)
                                   ListTile(
@@ -473,7 +467,7 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
                                       radius: 13,
                                       child: Text('${i + 1}'),
                                     ),
-                                    title: Text('${routeSteps[i]}'),
+                                    title: Text(routeSteps[i]),
                                   ),
                               ],
                             ),
@@ -494,9 +488,9 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
                     ..._shifts.map((s) => Card(
                           child: ListTile(
                             leading: const Icon(Icons.schedule_outlined),
-                            title: Text('${s['name']} · ${s['work_date']}'),
+                            title: Text('${s.shiftName} · ${s.workDate == null ? '-' : formatDate(s.workDate!)}'),
                             subtitle: Text(
-                                '${s['starts_at']} - ${s['ends_at']} · Status: ${s['status']}'),
+                                '${s.startsAt} - ${s.endsAt} · Status: ${s.status}'),
                           ),
                         )),
                   const SizedBox(height: AppSpacing.x4),
@@ -507,9 +501,9 @@ class _TechnicianOperationsPageState extends State<TechnicianOperationsPage> {
                         child: ListTile(
                           dense: true,
                           leading: const Icon(Icons.fingerprint),
-                          title: Text('Masuk: ${a['checkin_at'] ?? '-'}'),
+                          title: Text('Masuk: ${_fmtWhen(a.checkinAt)}'),
                           subtitle:
-                              Text('Pulang: ${a['checkout_at'] ?? 'Belum check-out'}'),
+                              Text('Pulang: ${_fmtWhen(a.checkoutAt, 'Belum check-out')}'),
                         ),
                       )),
                 ],
@@ -531,8 +525,8 @@ class AdminWorkforcePage extends StatefulWidget {
 }
 
 class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
-  List<Map<String, dynamic>> _attendance = [];
-  List<Map<String, dynamic>> _shifts = [];
+  List<AttendanceRecord> _attendance = [];
+  List<ShiftAssignment> _shifts = [];
   bool _loading = true;
 
   @override
@@ -551,8 +545,8 @@ class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
       ]);
       if (!mounted) return;
       setState(() {
-        _attendance = results[0];
-        _shifts = results[1];
+        _attendance = results[0] as List<AttendanceRecord>;
+        _shifts = results[1] as List<ShiftAssignment>;
       });
     } catch (error) {
       if (mounted) _toast(context, error.toString(), error: true);
@@ -766,9 +760,9 @@ class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
                           child: ListTile(
                             dense: true,
                             leading: const Icon(Icons.schedule_outlined),
-                            title: Text('${s['technician_name']} · ${s['name']}'),
+                            title: Text('${s.technicianName} · ${s.shiftName}'),
                             subtitle: Text(
-                                '${s['work_date']} · ${s['starts_at']}-${s['ends_at']}'),
+                                '${s.workDate == null ? '-' : formatDate(s.workDate!)} · ${s.startsAt}-${s.endsAt}'),
                           ),
                         )),
                   const SizedBox(height: AppSpacing.x4),
@@ -782,9 +776,9 @@ class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
                           child: ListTile(
                             dense: true,
                             leading: const Icon(Icons.fingerprint),
-                            title: Text(a['name']?.toString() ?? ''),
+                            title: Text(a.technicianName),
                             subtitle: Text(
-                                'Masuk: ${a['checkin_at'] ?? '-'} · Pulang: ${a['checkout_at'] ?? '-'}'),
+                                'Masuk: ${_fmtWhen(a.checkinAt)} · Pulang: ${_fmtWhen(a.checkoutAt)}'),
                           ),
                         )),
                 ],
@@ -806,8 +800,8 @@ class AdminAuditReportsPage extends StatefulWidget {
 }
 
 class _AdminAuditReportsPageState extends State<AdminAuditReportsPage> {
-  List<Map<String, dynamic>> _logs = [];
-  List<Map<String, dynamic>> _backups = [];
+  List<AuditLogEntry> _logs = [];
+  List<BackupJob> _backups = [];
   bool _loading = true;
   bool _busy = false;
 
@@ -824,7 +818,7 @@ class _AdminAuditReportsPageState extends State<AdminAuditReportsPage> {
     try {
       final logs = await provider.getAuditLogs();
       final backups =
-          isAdmin ? await provider.getBackups() : <Map<String, dynamic>>[];
+          isAdmin ? await provider.getBackups() : <BackupJob>[];
       if (!mounted) return;
       setState(() {
         _logs = logs;
@@ -926,9 +920,9 @@ class _AdminAuditReportsPageState extends State<AdminAuditReportsPage> {
                             child: ListTile(
                               dense: true,
                               leading: const Icon(Icons.storage_outlined),
-                              title: Text(b['file_path']?.toString() ?? 'Backup'),
+                              title: Text(b.filePath.isEmpty ? 'Backup' : b.filePath),
                               subtitle: Text(
-                                  'Status: ${b['status']} · ${b['created_at']}'),
+                                  'Status: ${b.status} · ${_fmtWhen(b.createdAt)}'),
                             ),
                           )),
                   ],
@@ -943,9 +937,9 @@ class _AdminAuditReportsPageState extends State<AdminAuditReportsPage> {
                           child: ListTile(
                             dense: true,
                             leading: const Icon(Icons.security_outlined),
-                            title: Text('${log['action']} · ${log['entity_type']}'),
+                            title: Text('${log.action} · ${log.entityType}'),
                             subtitle: Text(
-                                'Oleh: ${log['actor_name'] ?? 'Sistem'} · ${log['created_at']}'),
+                                'Oleh: ${log.actorName ?? 'Sistem'} · ${_fmtWhen(log.createdAt)}'),
                           ),
                         )),
                 ],

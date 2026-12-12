@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../providers/serfix_provider.dart';
 import '../../widgets/serfix_components.dart';
+import 'serfix_helpers.dart';
 
 String _formatMoney(num amount) {
   final value = amount.round().toString();
@@ -17,6 +18,10 @@ String _formatMoney(num amount) {
   }
   return 'Rp $grouped';
 }
+
+/// Persentase tanpa ".0" bila bilangan bulat (10.0 menjadi 10).
+String _percent(double value) =>
+    value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toString();
 
 void _showSnack(BuildContext context, String text, {bool error = false}) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -39,7 +44,7 @@ class CustomerAddressesPage extends StatefulWidget {
 }
 
 class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
-  List<Map<String, dynamic>> _addresses = [];
+  List<CustomerAddress> _addresses = [];
   bool _loading = true;
 
   @override
@@ -60,17 +65,17 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
     }
   }
 
-  Future<void> _editAddress([Map<String, dynamic>? item]) async {
+  Future<void> _editAddress([CustomerAddress? item]) async {
     final provider = context.read<SerfixProvider>();
-    final label = TextEditingController(text: item?['label']?.toString() ?? 'Rumah');
+    final label = TextEditingController(text: item?.label ?? 'Rumah');
     final recipient =
-        TextEditingController(text: item?['recipient_name']?.toString() ?? '');
-    final phone = TextEditingController(text: item?['phone']?.toString() ?? '');
-    final address = TextEditingController(text: item?['address']?.toString() ?? '');
-    final area = TextEditingController(text: item?['area']?.toString() ?? '');
-    bool isDefault = '${item?['is_default']}' == '1';
-    double? lat = double.tryParse('${item?['latitude']}');
-    double? lng = double.tryParse('${item?['longitude']}');
+        TextEditingController(text: item?.recipientName ?? '');
+    final phone = TextEditingController(text: item?.phone ?? '');
+    final address = TextEditingController(text: item?.address ?? '');
+    final area = TextEditingController(text: item?.area ?? '');
+    bool isDefault = item?.isDefault ?? false;
+    double? lat = item?.latitude;
+    double? lng = item?.longitude;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -169,7 +174,7 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
     if (saved == true) {
       try {
         await provider.saveAddress({
-          if (item?['id'] != null) 'address_id': item!['id'],
+          if (item != null) 'address_id': item.id,
           'label': label.text.trim().isEmpty ? 'Rumah' : label.text.trim(),
           'recipient_name': recipient.text.trim(),
           'phone': phone.text.trim(),
@@ -234,8 +239,8 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
                         const SizedBox(height: AppSpacing.x2),
                     itemBuilder: (_, index) {
                       final addr = _addresses[index];
-                      final isDefault = '${addr['is_default']}' == '1';
-                      final id = int.tryParse('${addr['id']}') ?? 0;
+                      final isDefault = addr.isDefault;
+                      final id = addr.id;
                       return Card(
                         child: ListTile(
                           leading: Icon(
@@ -248,7 +253,7 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '${addr['label']} · ${addr['recipient_name']}',
+                                  '${addr.label} · ${addr.recipientName}',
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                               ),
@@ -260,7 +265,7 @@ class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
                             ],
                           ),
                           subtitle: Text(
-                            '${addr['address']}\nArea: ${addr['area']} · ${addr['phone']}',
+                            '${addr.address}\nArea: ${addr.area} · ${addr.phone}',
                           ),
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
@@ -294,9 +299,9 @@ class CustomerRewardsPage extends StatefulWidget {
 }
 
 class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
-  Map<String, dynamic> _loyalty = {};
-  Map<String, dynamic> _referral = {};
-  List<Map<String, dynamic>> _vouchers = [];
+  LoyaltySummary _loyalty = LoyaltySummary.empty;
+  ReferralInfo _referral = ReferralInfo.empty;
+  List<Voucher> _vouchers = [];
   bool _loading = true;
 
   @override
@@ -316,9 +321,9 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
       ]);
       if (!mounted) return;
       setState(() {
-        _loyalty = results[0] as Map<String, dynamic>;
-        _referral = results[1] as Map<String, dynamic>;
-        _vouchers = results[2] as List<Map<String, dynamic>>;
+        _loyalty = results[0] as LoyaltySummary;
+        _referral = results[1] as ReferralInfo;
+        _vouchers = results[2] as List<Voucher>;
       });
     } catch (error) {
       if (mounted) _showSnack(context, error.toString(), error: true);
@@ -381,13 +386,10 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final points = int.tryParse('${_loyalty['points'] ?? 0}') ?? 0;
-    final lifetime = int.tryParse('${_loyalty['lifetime_points'] ?? 0}') ?? 0;
-    final tx = (_loyalty['transactions'] as List? ?? [])
-        .whereType<Map>()
-        .map(Map<String, dynamic>.from)
-        .toList();
-    final refCode = _referral['code']?.toString() ?? '-';
+    final points = _loyalty.points;
+    final lifetime = _loyalty.lifetimePoints;
+    final tx = _loyalty.transactions;
+    final refCode = _referral.code.isEmpty ? '-' : _referral.code;
 
     return Scaffold(
       appBar: const SerfixAppBar(title: 'Voucher, Poin & Referral'),
@@ -476,16 +478,16 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                     )
                   else
                     ..._vouchers.map((v) {
-                      final isPercent = v['discount_type'] == 'percent';
-                      final val = num.tryParse('${v['discount_value']}') ?? 0;
-                      final minAmt = num.tryParse('${v['minimum_amount']}') ?? 0;
+                      final isPercent = v.isPercent;
+                      final val = v.discountValue;
+                      final minAmt = v.minimumAmount;
                       return Card(
                         child: ListTile(
                           leading: const Icon(Icons.local_offer_outlined,
                               color: AppColors.primary),
-                          title: Text('${v['code']} · ${v['name']}'),
+                          title: Text('${v.code} · ${v.name}'),
                           subtitle: Text(
-                            'Diskon ${isPercent ? '$val%' : _formatMoney(val)}'
+                            'Diskon ${isPercent ? '${_percent(val)}%' : _formatMoney(val)}'
                             '${minAmt > 0 ? ' · Min. ${_formatMoney(minAmt)}' : ''}',
                           ),
                           trailing: IconButton(
@@ -493,8 +495,8 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                             icon: const Icon(Icons.copy),
                             onPressed: () {
                               Clipboard.setData(
-                                  ClipboardData(text: '${v['code']}'));
-                              _showSnack(context, 'Kode ${v['code']} disalin.');
+                                  ClipboardData(text: v.code));
+                              _showSnack(context, 'Kode ${v.code} disalin.');
                             },
                           ),
                         ),
@@ -508,7 +510,7 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                     Card(
                       child: Column(
                         children: tx.take(20).map((item) {
-                          final pts = int.tryParse('${item['points']}') ?? 0;
+                          final pts = item.points;
                           return ListTile(
                             dense: true,
                             leading: Icon(
@@ -517,8 +519,10 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
                                   : Icons.remove_circle_outline,
                               color: pts >= 0 ? AppColors.success : AppColors.error,
                             ),
-                            title: Text(item['reason']?.toString() ?? ''),
-                            subtitle: Text(item['created_at']?.toString() ?? ''),
+                            title: Text(item.reason),
+                            subtitle: Text(item.createdAt == null
+                                ? ''
+                                : formatDateTime(item.createdAt!)),
                             trailing: Text(
                               pts >= 0 ? '+$pts' : '$pts',
                               style: const TextStyle(fontWeight: FontWeight.w700),
@@ -548,7 +552,7 @@ class CustomerSubscriptionsPage extends StatefulWidget {
 }
 
 class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
-  List<Map<String, dynamic>> _items = [];
+  List<MaintenanceSubscription> _items = [];
   bool _loading = true;
 
   @override
@@ -707,17 +711,18 @@ class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
                         const SizedBox(height: AppSpacing.x2),
                     itemBuilder: (_, index) {
                       final item = _items[index];
-                      final id = int.tryParse('${item['id']}') ?? 0;
-                      final status = item['status']?.toString() ?? 'active';
+                      final id = item.id;
+                      final status = item.status;
+                      final next = item.nextServiceAt;
                       return Card(
                         child: ListTile(
                           leading: const Icon(Icons.event_repeat_outlined,
                               color: AppColors.primary),
-                          title: Text(item['name']?.toString() ?? ''),
+                          title: Text(item.name),
                           subtitle: Text(
-                            'Paket: ${item['plan_type']} · ${_formatMoney(num.tryParse('${item['price']}') ?? 0)}'
-                            '${item['asset_name'] != null ? '\nPerangkat: ${item['asset_name']}' : ''}'
-                            '\nJadwal berikutnya: ${item['next_service_at'] ?? '-'} · Status: $status',
+                            'Paket: ${item.planType} · ${_formatMoney(item.price)}'
+                            '${item.assetName != null ? '\nPerangkat: ${item.assetName}' : ''}'
+                            '\nJadwal berikutnya: ${next == null ? '-' : formatDate(next)} · Status: $status',
                           ),
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
@@ -749,7 +754,7 @@ class AdminVouchersPage extends StatefulWidget {
 }
 
 class _AdminVouchersPageState extends State<AdminVouchersPage> {
-  List<Map<String, dynamic>> _vouchers = [];
+  List<Voucher> _vouchers = [];
   bool _loading = true;
 
   @override
@@ -880,16 +885,16 @@ class _AdminVouchersPageState extends State<AdminVouchersPage> {
                 itemCount: _vouchers.length,
                 itemBuilder: (_, index) {
                   final v = _vouchers[index];
-                  final isPercent = v['discount_type'] == 'percent';
-                  final val = num.tryParse('${v['discount_value']}') ?? 0;
+                  final isPercent = v.isPercent;
+                  final val = v.discountValue;
                   return Card(
                     child: ListTile(
                       leading: const Icon(Icons.confirmation_number_outlined,
                           color: AppColors.primary),
-                      title: Text('${v['code']} · ${v['name']}'),
+                      title: Text('${v.code} · ${v.name}'),
                       subtitle: Text(
-                        'Diskon ${isPercent ? '$val%' : _formatMoney(val)} · '
-                        'Terpakai ${v['used_count']}/${v['usage_limit'] ?? '∞'}',
+                        'Diskon ${isPercent ? '${_percent(val)}%' : _formatMoney(val)} · '
+                        'Terpakai ${v.usedCount}/${v.usageLimit ?? '∞'}',
                       ),
                     ),
                   );

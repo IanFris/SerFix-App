@@ -280,4 +280,173 @@ void main() {
       expect(record.cost, 75000);
     });
   });
+
+  group('customer features', () {
+    test('profile reads 2FA from 0/1 and addresses from strings', () {
+      final profile = UserProfile.fromJson(
+          {'id': '1', 'name': 'Sari', 'two_factor_enabled': '1'});
+      expect(profile.twoFactorEnabled, isTrue);
+      expect(profile.emergencyPhone, '');
+
+      final address = CustomerAddress.fromJson({
+        'id': '6',
+        'label': 'Rumah',
+        'address': 'Jl. Mawar 1',
+        'latitude': '-7.25',
+        'longitude': null,
+        'is_default': '1',
+      });
+      expect(address.isDefault, isTrue);
+      expect(address.latitude, -7.25);
+      expect(address.longitude, isNull);
+    });
+
+    test('vouchers keep an unlimited usage limit as null', () {
+      final voucher = Voucher.fromJson({
+        'id': 2,
+        'code': 'HEMAT10',
+        'discount_type': 'percent',
+        'discount_value': '10.00',
+        'minimum_amount': '100000.00',
+        'usage_limit': null,
+        'used_count': '3',
+      });
+      expect(voucher.isPercent, isTrue);
+      expect(voucher.discountValue, 10);
+      expect(voucher.usageLimit, isNull);
+      expect(voucher.usedCount, 3);
+
+      final validation = VoucherValidation.fromJson({
+        'code': 'HEMAT10',
+        'discount_amount': 15000,
+        'final_estimate': 135000
+      });
+      expect(validation.discountAmount, 15000);
+    });
+
+    test('loyalty and referral parse nested lists', () {
+      final loyalty = LoyaltySummary.fromJson({
+        'points': '250',
+        'lifetime_points': '400',
+        'transactions': [
+          {'id': 1, 'points': '-100', 'reason': 'Tukar voucher'},
+        ],
+      });
+      expect(loyalty.points, 250);
+      expect(loyalty.transactions.single.points, -100);
+
+      final referral = ReferralInfo.fromJson({
+        'code': 'SF-ABCD1234',
+        'reward_points': '100',
+        'usages': [
+          {'status': 'rewarded', 'new_customer_name': 'Budi'},
+        ],
+      });
+      expect(referral.code, 'SF-ABCD1234');
+      expect(referral.usages.single.newCustomerName, 'Budi');
+    });
+
+    test('subscriptions parse price and next date', () {
+      final sub = MaintenanceSubscription.fromJson({
+        'id': '3',
+        'name': 'Cuci AC Berkala',
+        'plan_type': 'quarterly',
+        'price': '135000.00',
+        'next_service_at': '2026-09-01',
+        'asset_name': null,
+      });
+      expect(sub.price, 135000);
+      expect(sub.nextServiceAt, DateTime(2026, 9, 1));
+      expect(sub.assetName, isNull);
+      expect(sub.status, 'active');
+    });
+
+    test('gateway transaction falls back to the reference without a URL', () {
+      final tx = GatewayTransaction.fromJson({
+        'payment_id': 11,
+        'gateway_reference': 'SFX-11',
+        'amount': 250000.0,
+        'checkout_url': '',
+      });
+      expect(tx.reference, 'SFX-11');
+      expect(tx.checkoutUrl, isEmpty);
+      expect(tx.amount, 250000);
+    });
+  });
+
+  group('staff operations', () {
+    test('cancellations and refunds expose pending state', () {
+      final cancel = CancellationRequest.fromJson({
+        'id': '1',
+        'service_request_id': '20',
+        'refund_amount': '50000.00',
+        'status': 'pending',
+      });
+      expect(cancel.requestId, 20);
+      expect(cancel.isPending, isTrue);
+
+      final refund = Refund.fromJson({
+        'id': 2,
+        'amount': '50000.00',
+        'status': 'processed',
+        'service_request_id': null,
+        'customer_name': null,
+      });
+      expect(refund.isPending, isFalse);
+      expect(refund.requestId, isNull);
+      expect(refund.customerName, isNull);
+    });
+
+    test('attendance without checkout is an open session', () {
+      final open = AttendanceRecord.fromJson({
+        'id': 1,
+        'technician_id': '5',
+        'name': 'Andi',
+        'checkin_at': '2026-03-03 08:01:00',
+        'checkout_at': null,
+      });
+      expect(open.isOpen, isTrue);
+      expect(open.technicianId, 5);
+      expect(open.checkinAt, DateTime(2026, 3, 3, 8, 1));
+    });
+
+    test('shifts and routes parse server formats', () {
+      final shift = ShiftAssignment.fromJson({
+        'id': 1,
+        'technician_id': '5',
+        'name': 'Pagi',
+        'work_date': '2026-03-04',
+        'starts_at': '08:00:00',
+        'ends_at': '16:00:00',
+      });
+      expect(shift.shiftName, 'Pagi');
+      expect(shift.workDate, DateTime(2026, 3, 4));
+      expect(shift.status, 'scheduled');
+
+      final route = TechnicianRoute.fromJson({
+        'route_date': '2026-03-04',
+        'sequence_json': '["Pesanan #12", "Pesanan #15"]',
+        'optimized_distance_km': '12.50',
+      });
+      expect(route.stops, ['Pesanan #12', 'Pesanan #15']);
+      expect(route.optimizedDistanceKm, 12.5);
+
+      final broken = TechnicianRoute.fromJson({'sequence_json': 'bukan json'});
+      expect(broken.stops, isEmpty);
+    });
+
+    test('audit entries and backups tolerate missing actors and files', () {
+      final log = AuditLogEntry.fromJson({
+        'id': '9',
+        'action': 'login',
+        'entity_type': 'user',
+        'actor_name': null,
+      });
+      expect(log.actorName, isNull);
+
+      final backup = BackupJob.fromJson({'id': 1, 'status': 'failed'});
+      expect(backup.filePath, isEmpty);
+      expect(backup.status, 'failed');
+    });
+  });
 }

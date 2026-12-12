@@ -214,8 +214,8 @@ Future<void> startPayment(
         final transaction =
             await provider.createGatewayPayment(request.id, gatewayProvider);
         if (context.mounted) {
-          final gatewayRef = transaction['gateway_reference']?.toString() ?? '';
-          final checkoutUrl = transaction['checkout_url']?.toString() ?? '';
+          final gatewayRef = transaction.reference;
+          final checkoutUrl = transaction.checkoutUrl;
           final qrPayload = checkoutUrl.isNotEmpty ? checkoutUrl : gatewayRef;
           await showDialog<void>(
             context: context,
@@ -237,8 +237,7 @@ Future<void> startPayment(
                       ),
                     const SizedBox(height: 12),
                     Text('Referensi: $gatewayRef', textAlign: TextAlign.center),
-                    Text(
-                        'Jumlah: ${formatRupiah((transaction['amount'] as num?)?.toDouble() ?? 0)}'),
+                    Text('Jumlah: ${formatRupiah(transaction.amount)}'),
                     if (checkoutUrl.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       SelectableText(
