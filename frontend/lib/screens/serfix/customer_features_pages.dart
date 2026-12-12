@@ -591,6 +591,7 @@ class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
                   decoration: const InputDecoration(labelText: 'Nama paket'),
                 ),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: planType,
                   decoration: const InputDecoration(labelText: 'Frekuensi'),
                   items: const [
@@ -602,6 +603,7 @@ class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
                 ),
                 if (assets.isNotEmpty)
                   DropdownButtonFormField<int?>(
+                    isExpanded: true,
                     initialValue: assetId,
                     decoration: const InputDecoration(labelText: 'Perangkat'),
                     items: [
@@ -796,6 +798,7 @@ class _AdminVouchersPageState extends State<AdminVouchersPage> {
                   decoration: const InputDecoration(labelText: 'Nama promo'),
                 ),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: type,
                   decoration: const InputDecoration(labelText: 'Tipe diskon'),
                   items: const [

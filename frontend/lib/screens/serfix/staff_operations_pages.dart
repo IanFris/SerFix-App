@@ -91,6 +91,7 @@ class _AdminCancellationsRefundsPageState
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: decision,
                 decoration: const InputDecoration(labelText: 'Keputusan'),
                 items: const [
@@ -160,6 +161,7 @@ class _AdminCancellationsRefundsPageState
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: status,
                 decoration: const InputDecoration(labelText: 'Status'),
                 items: const [
@@ -584,6 +586,7 @@ class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: techId,
                   decoration: const InputDecoration(labelText: 'Teknisi'),
                   items: techs
@@ -662,6 +665,7 @@ class _AdminWorkforcePageState extends State<AdminWorkforcePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: techId,
                   decoration: const InputDecoration(labelText: 'Teknisi'),
                   items: techs
