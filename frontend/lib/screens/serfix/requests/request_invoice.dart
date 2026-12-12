@@ -17,10 +17,6 @@ Future<void> openRequestInvoice(BuildContext context, SerfixProvider provider,
       name: 'SerFix-Invoice-${request.id}.pdf',
       onLayout: (_) async {
         final pdf = pw.Document();
-        final parts = (invoice['parts'] as List? ?? [])
-            .whereType<Map>()
-            .map(Map<String, dynamic>.from)
-            .toList();
         pdf.addPage(
           pw.Page(
             pageFormat: PdfPageFormat.a4,
@@ -32,16 +28,16 @@ Future<void> openRequestInvoice(BuildContext context, SerfixProvider provider,
                         fontSize: 22, fontWeight: pw.FontWeight.bold)),
                 pw.SizedBox(height: 12),
                 pw.Text('Invoice: SF-${request.id}'),
-                pw.Text('Pelanggan: ${invoice['customer_name']}'),
-                pw.Text('Perangkat: ${invoice['device_name']}'),
-                pw.Text('Layanan: ${invoice['service_name']}'),
+                pw.Text('Pelanggan: ${invoice.customerName}'),
+                pw.Text('Perangkat: ${invoice.deviceName}'),
+                pw.Text('Layanan: ${invoice.serviceName}'),
                 pw.SizedBox(height: 16),
-                ...parts.map(
-                    (part) => pw.Text('- ${part['name']} x${part['quantity']} '
-                        '= Rp${part['unit_price']}')),
+                ...invoice.lines
+                    .map((line) => pw.Text('- ${line.name} x${line.quantity} '
+                        '= ${formatRupiah(line.total)}')),
                 pw.SizedBox(height: 16),
                 pw.Text(
-                  'Total: Rp${invoice['final_amount']}',
+                  'Total: ${formatRupiah(invoice.finalAmount ?? 0)}',
                   style: const pw.TextStyle(
                       fontSize: 16, fontWeight: pw.FontWeight.bold),
                 ),

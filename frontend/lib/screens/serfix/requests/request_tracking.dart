@@ -17,8 +17,8 @@ Future<void> showRequestTracking(BuildContext context, SerfixProvider provider,
     final tracking = await provider.getTracking(request.id);
     if (!context.mounted) return;
     final status = orderStatusOf(request, viewer: provider.role);
-    final eta = int.tryParse('${tracking?['eta_minutes']}');
-    final heading = tracking?['status'] == 'heading';
+    final eta = tracking?.etaMinutes;
+    final heading = tracking?.isHeading ?? false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -26,8 +26,8 @@ Future<void> showRequestTracking(BuildContext context, SerfixProvider provider,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.x4),
           child: Builder(builder: (sheetContext) {
-            final latitude = double.tryParse('${tracking?['latitude']}');
-            final longitude = double.tryParse('${tracking?['longitude']}');
+            final latitude = tracking?.latitude;
+            final longitude = tracking?.longitude;
             final position = latitude != null && longitude != null
                 ? LatLng(latitude, longitude)
                 : null;
@@ -68,10 +68,10 @@ Future<void> showRequestTracking(BuildContext context, SerfixProvider provider,
                 ),
                 const SizedBox(height: AppSpacing.x4),
                 OrderTimeline(status: status),
-                if (tracking?['note']?.toString().isNotEmpty == true) ...[
+                if (tracking != null && tracking.note.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.x3),
                   Text(
-                    tracking!['note'].toString(),
+                    tracking.note,
                     style: Theme.of(sheetContext).textTheme.bodyMedium,
                   ),
                 ],

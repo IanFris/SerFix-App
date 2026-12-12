@@ -244,7 +244,7 @@ class ApiService {
   }
 
   /// Jumlah teknisi tersedia per slot jam (tanpa identitas teknisi).
-  static Future<List<Map<String, dynamic>>> getSlotAvailability({
+  static Future<List<SlotAvailability>> getSlotAvailability({
     required String area,
     required int categoryId,
     required DateTime date,
@@ -258,17 +258,19 @@ class ApiService {
       'category_id': '$categoryId',
       'date': day,
     });
-    return _mapList(await _getData(uri.toString()));
+    return _mapList(await _getData(uri.toString()))
+        .map(SlotAvailability.fromJson)
+        .toList();
   }
 
-  static Future<Map<String, dynamic>> getTechnicianProfile(int id) async {
+  static Future<TechnicianProfile> getTechnicianProfile(int id) async {
     final uri = Uri.parse(ApiConstants.technicians)
         .replace(queryParameters: {'action': 'profile', 'id': '$id'});
     final data = await _getData(uri.toString());
     if (data is! Map) {
       throw const ApiException('Format profil teknisi tidak valid.');
     }
-    return Map<String, dynamic>.from(data);
+    return TechnicianProfile.fromJson(Map<String, dynamic>.from(data));
   }
 
   static Future<List<StaffMember>> getStaff() async =>
@@ -473,18 +475,22 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
-  static Future<List<Map<String, dynamic>>> getMessages(int requestId) async =>
+  static Future<List<ChatMessage>> getMessages(int requestId) async =>
       _mapList(await _getData(
-          '${ApiConstants.enhancements}?action=messages&request_id=$requestId'));
+              '${ApiConstants.enhancements}?action=messages&request_id=$requestId'))
+          .map(ChatMessage.fromJson)
+          .toList();
 
   static Future<void> sendMessage(int requestId, String message) async =>
       await _postData(ApiConstants.enhancements,
           {'action': 'message', 'request_id': requestId, 'message': message});
 
-  static Future<Map<String, dynamic>?> getTracking(int requestId) async {
+  static Future<RequestTracking?> getTracking(int requestId) async {
     final data = await _getData(
         '${ApiConstants.enhancements}?action=tracking&request_id=$requestId');
-    return data is Map ? Map<String, dynamic>.from(data) : null;
+    return data is Map
+        ? RequestTracking.fromJson(Map<String, dynamic>.from(data))
+        : null;
   }
 
   static Future<void> updateTracking({
@@ -505,10 +511,11 @@ class ApiService {
         'note': note,
       });
 
-  static Future<List<Map<String, dynamic>>> getAttachments(
-          int requestId) async =>
+  static Future<List<RequestAttachment>> getAttachments(int requestId) async =>
       _mapList(await _getData(
-          '${ApiConstants.enhancements}?action=attachments&request_id=$requestId'));
+              '${ApiConstants.enhancements}?action=attachments&request_id=$requestId'))
+          .map(RequestAttachment.fromJson)
+          .toList();
 
   static Future<void> uploadAttachment({
     required int requestId,
@@ -532,10 +539,12 @@ class ApiService {
         'scheduled_at': scheduledAt.toIso8601String(),
       });
 
-  static Future<Map<String, dynamic>?> getReview(int requestId) async {
+  static Future<ServiceReview?> getReview(int requestId) async {
     final data = await _getData(
         '${ApiConstants.enhancements}?action=review&request_id=$requestId');
-    return data is Map ? Map<String, dynamic>.from(data) : null;
+    return data is Map
+        ? ServiceReview.fromJson(Map<String, dynamic>.from(data))
+        : null;
   }
 
   static Future<void> saveReview(
@@ -801,21 +810,25 @@ class ApiService {
       ApiConstants.enhancements,
       {'action': 'delete_asset', 'asset_id': assetId});
 
-  static Future<List<Map<String, dynamic>>> getAssetHistory(
-          int assetId) async =>
+  static Future<List<AssetServiceRecord>> getAssetHistory(int assetId) async =>
       _mapList(await _getData(
-          '${ApiConstants.enhancements}?action=asset_history&asset_id=$assetId'));
+              '${ApiConstants.enhancements}?action=asset_history&asset_id=$assetId'))
+          .map(AssetServiceRecord.fromJson)
+          .toList();
 
-  static Future<Map<String, dynamic>?> getInvoice(int requestId) async {
+  static Future<Invoice?> getInvoice(int requestId) async {
     final data = await _getData(
         '${ApiConstants.enhancements}?action=invoice&request_id=$requestId');
-    return data is Map ? Map<String, dynamic>.from(data) : null;
+    return data is Map
+        ? Invoice.fromJson(Map<String, dynamic>.from(data))
+        : null;
   }
 
-  static Future<List<Map<String, dynamic>>> getReschedules(
-          int requestId) async =>
+  static Future<List<RescheduleProposal>> getReschedules(int requestId) async =>
       _mapList(await _getData(
-          '${ApiConstants.enhancements}?action=reschedules&request_id=$requestId'));
+              '${ApiConstants.enhancements}?action=reschedules&request_id=$requestId'))
+          .map(RescheduleProposal.fromJson)
+          .toList();
 
   static Future<void> proposeReschedule({
     required int requestId,
@@ -920,8 +933,10 @@ class ApiService {
       ApiConstants.enhancements,
       {'action': 'delete_account', 'password': password});
 
-  static Future<List<Map<String, dynamic>>> getServiceAreas() async =>
-      _mapList(await _getData(ApiConstants.areas));
+  static Future<List<ServiceArea>> getServiceAreas() async =>
+      _mapList(await _getData(ApiConstants.areas))
+          .map(ServiceArea.fromJson)
+          .toList();
 
   static Future<void> saveServiceArea({
     int? id,
@@ -942,8 +957,10 @@ class ApiService {
         'operating_days': operatingDays,
       });
 
-  static Future<List<Map<String, dynamic>>> getStockTransactions() async =>
-      _mapList(await _getData('${ApiConstants.parts}?action=transactions'));
+  static Future<List<StockTransaction>> getStockTransactions() async =>
+      _mapList(await _getData('${ApiConstants.parts}?action=transactions'))
+          .map(StockTransaction.fromJson)
+          .toList();
 
   static Future<void> adjustStock({
     required int partId,

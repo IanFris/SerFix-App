@@ -134,4 +134,150 @@ void main() {
       expect(restored.parts.single.quantity, 2);
     });
   });
+
+  group('request details', () {
+    test('chat messages keep the sender id even when sent as a string', () {
+      final message = ChatMessage.fromJson({
+        'id': '8',
+        'sender_id': '3',
+        'sender_name': 'Budi',
+        'message': 'Saya menuju lokasi',
+        'created_at': '2026-04-02 09:15:00',
+      });
+      expect(message.id, 8);
+      expect(message.senderId, 3);
+      expect(message.createdAt, DateTime(2026, 4, 2, 9, 15));
+    });
+
+    test('tracking without a position is not mappable', () {
+      final idle = RequestTracking.fromJson({
+        'status': 'not_started',
+        'latitude': null,
+        'longitude': null,
+        'eta_minutes': null,
+        'note': 'Teknisi belum memulai perjalanan.',
+      });
+      expect(idle.hasPosition, isFalse);
+      expect(idle.isHeading, isFalse);
+
+      final heading = RequestTracking.fromJson({
+        'status': 'heading',
+        'latitude': '-7.2575',
+        'longitude': '112.7521',
+        'eta_minutes': '15',
+      });
+      expect(heading.hasPosition, isTrue);
+      expect(heading.latitude, closeTo(-7.2575, 1e-9));
+      expect(heading.etaMinutes, 15);
+    });
+
+    test('attachments detect images by extension', () {
+      final photo = RequestAttachment.fromJson(
+          {'id': 1, 'kind': 'damage', 'file_path': 'uploads/a/foto.JPG'});
+      final signature = RequestAttachment.fromJson(
+          {'id': 2, 'kind': 'signature', 'file_path': 'uploads/a/ttd.pdf'});
+      expect(photo.isImage, isTrue);
+      expect(signature.isImage, isFalse);
+      expect(signature.isSignature, isTrue);
+    });
+
+    test('reschedule keeps the raw time when it cannot be parsed', () {
+      final proposal = RescheduleProposal.fromJson({
+        'id': '4',
+        'proposed_by': '9',
+        'proposed_at': 'besok pagi',
+        'status': 'pending',
+      });
+      expect(proposal.proposedAt, isNull);
+      expect(proposal.rawProposedAt, 'besok pagi');
+      expect(proposal.isPending, isTrue);
+      expect(proposal.proposerName, isNull);
+    });
+
+    test('invoice lines compute their totals', () {
+      final invoice = Invoice.fromJson({
+        'id': '5',
+        'customer_name': 'Sari',
+        'final_amount': '250000.00',
+        'parts': [
+          {'name': 'Freon', 'quantity': '2', 'unit_price': '45000.00'},
+        ],
+      });
+      expect(invoice.finalAmount, 250000);
+      expect(invoice.lines.single.total, 90000);
+    });
+  });
+
+  group('areas and scheduling', () {
+    test('service area parses hours and fees', () {
+      final area = ServiceArea.fromJson({
+        'id': '2',
+        'name': 'Surabaya Timur',
+        'radius_km': '15',
+        'travel_fee': '20000.00',
+        'opening_time': '09:00:00',
+        'closing_time': '18:00:00',
+        'operating_days': 'Senin,Selasa',
+        'is_active': '1',
+      });
+      expect(area.radiusKm, 15);
+      expect(area.travelFee, 20000);
+      expect(area.openingTime, '09:00:00');
+      expect(area.isActive, isTrue);
+    });
+
+    test('slot availability tolerates string counts', () {
+      final slot =
+          SlotAvailability.fromJson({'time': '10:00', 'available': '3'});
+      expect(slot.time, '10:00');
+      expect(slot.available, 3);
+    });
+  });
+
+  group('TechnicianProfile', () {
+    test('splits skills and keeps a missing rating as null', () {
+      final profile = TechnicianProfile.fromJson({
+        'id': 7,
+        'name': ' Andi ',
+        'skills': 'AC, Kulkas, ',
+        'completed_jobs': 12,
+        'review_count': 0,
+        'rating_average': null,
+        'recent_reviews': [
+          {'rating': 9, 'review': ' Mantap ', 'customer_first_name': 'Rina'},
+        ],
+      });
+      expect(profile.name, 'Andi');
+      expect(profile.skills, ['AC', 'Kulkas']);
+      expect(profile.ratingAverage, isNull);
+      expect(profile.recentReviews.single.rating, 5, reason: 'dibatasi 0-5');
+      expect(profile.recentReviews.single.review, 'Mantap');
+    });
+  });
+
+  group('inventory and asset history', () {
+    test('stock transactions and asset records parse costs', () {
+      final tx = StockTransaction.fromJson({
+        'id': '1',
+        'part_id': '4',
+        'part_name': 'Kapasitor',
+        'type': 'in',
+        'quantity': '10',
+        'unit_cost': '30000.00',
+        'created_at': '2026-02-01 08:00:00',
+      });
+      expect(tx.quantity, 10);
+      expect(tx.unitCost, 30000);
+      expect(tx.actorName, isNull);
+
+      final record = AssetServiceRecord.fromJson({
+        'id': 3,
+        'performed_at': '2026-01-15 13:00:00',
+        'description': 'Cuci AC',
+        'cost': '75000.00',
+      });
+      expect(record.performedAt, DateTime(2026, 1, 15, 13));
+      expect(record.cost, 75000);
+    });
+  });
 }

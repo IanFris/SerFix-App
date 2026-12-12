@@ -43,7 +43,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
   bool _scheduleMissing = false;
   XFile? _photo;
   Uint8List? _photoBytes;
-  List<Map<String, dynamic>> _areas = [];
+  List<ServiceArea> _areas = [];
   List<Map<String, dynamic>> _addresses = [];
   List<Map<String, dynamic>> _vouchers = [];
   double _voucherDiscount = 0;
@@ -165,16 +165,16 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
     return null;
   }
 
-  Map<String, dynamic>? get _selectedArea {
+  ServiceArea? get _selectedArea {
     final name = _area.text.trim().toLowerCase();
     for (final area in _areas) {
-      if ('${area['name']}'.trim().toLowerCase() == name) return area;
+      if (area.name.trim().toLowerCase() == name) return area;
     }
     return null;
   }
 
   bool _isOperatingDay(DateTime date) {
-    final days = _selectedArea?['operating_days']?.toString() ?? '';
+    final days = _selectedArea?.operatingDays ?? '';
     if (days.trim().isEmpty) return true;
     return days
         .split(',')
@@ -193,9 +193,9 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
   /// sebelum jam tutup. Slot yang sudah lewat (atau < 1 jam lagi) dinonaktifkan.
   List<(TimeOfDay, bool)> _slots(int durationMinutes) {
     final open = _parseTime(
-        _selectedArea?['opening_time'], const TimeOfDay(hour: 8, minute: 0));
+        _selectedArea?.openingTime, const TimeOfDay(hour: 8, minute: 0));
     final close = _parseTime(
-        _selectedArea?['closing_time'], const TimeOfDay(hour: 17, minute: 0));
+        _selectedArea?.closingTime, const TimeOfDay(hour: 17, minute: 0));
     final latestStart =
         close.hour * 60 + close.minute - durationMinutes.clamp(30, 480);
     final earliest = DateTime.now().add(const Duration(hours: 1));
@@ -233,8 +233,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
         final slots = await provider.getSlotAvailability(
             area: area, categoryId: categoryId, date: _selectedDate);
         result = {
-          for (final slot in slots)
-            '${slot['time']}': int.tryParse('${slot['available']}') ?? 0,
+          for (final slot in slots) slot.time: slot.available,
         };
       } catch (_) {
         result = null;
@@ -465,8 +464,8 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                         ? 'Pilih area di langkah 4 untuk melihat ketersediaan teknisi. '
                             'Jam layanan umum 08.00–17.00.'
                         : 'Jam layanan ${_area.text.trim()}: '
-                            '${_hhmm(_parseTime(_selectedArea!['opening_time'], const TimeOfDay(hour: 8, minute: 0)))}–'
-                            '${_hhmm(_parseTime(_selectedArea!['closing_time'], const TimeOfDay(hour: 17, minute: 0)))}. '
+                            '${_hhmm(_parseTime(_selectedArea!.openingTime, const TimeOfDay(hour: 8, minute: 0)))}–'
+                            '${_hhmm(_parseTime(_selectedArea!.closingTime, const TimeOfDay(hour: 17, minute: 0)))}. '
                             'Teknisi dikonfirmasi setelah pesanan dikirim.',
                     style: theme.textTheme.bodySmall,
                   ),
@@ -557,11 +556,10 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                             children: [
                               for (final area in _areas)
                                 ChoiceChip(
-                                  label: Text('${area['name']}'),
+                                  label: Text(area.name),
                                   selected: _selectedArea == area,
                                   onSelected: (_) {
-                                    setState(
-                                        () => _area.text = '${area['name']}');
+                                    setState(() => _area.text = area.name);
                                     field.didChange(_area.text);
                                   },
                                 ),

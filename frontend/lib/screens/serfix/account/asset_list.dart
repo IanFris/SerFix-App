@@ -136,7 +136,7 @@ class AssetList extends StatelessWidget {
               Text('Riwayat servis · ${asset.name}',
                   style: Theme.of(sheetContext).textTheme.titleMedium),
               const SizedBox(height: AppSpacing.x3),
-              FutureBuilder<List<Map<String, dynamic>>>(
+              FutureBuilder<List<AssetServiceRecord>>(
                 future: provider.getAssetHistory(assetId),
                 builder: (_, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
@@ -162,12 +162,11 @@ class AssetList extends StatelessWidget {
                                 contentPadding: EdgeInsets.zero,
                                 leading:
                                     const Icon(Icons.build_circle_outlined),
-                                title:
-                                    Text(item['description']?.toString() ?? ''),
-                                subtitle: Text(
-                                    item['performed_at']?.toString() ?? ''),
-                                trailing: Text(formatRupiah(
-                                    num.tryParse('${item['cost']}') ?? 0)),
+                                title: Text(item.description),
+                                subtitle: Text(item.performedAt == null
+                                    ? item.rawPerformedAt
+                                    : formatDate(item.performedAt!)),
+                                trailing: Text(formatRupiah(item.cost)),
                               ))
                           .toList(),
                     ),

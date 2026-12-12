@@ -5,7 +5,11 @@ export 'customer_asset.dart';
 export 'dashboard_summary.dart';
 export 'notification.dart';
 export 'payment.dart';
+export 'request_details.dart';
+export 'service_area.dart';
 export 'staff.dart';
+export 'stock_transaction.dart';
+export 'technician_profile.dart';
 export 'warranty.dart';
 
 enum SerfixRole { customer, technician, admin, manager }

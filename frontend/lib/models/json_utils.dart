@@ -32,6 +32,13 @@ double jsonDoubleOr(Object? value, double fallback) {
   return parsed;
 }
 
+/// Angka desimal opsional: null bila kosong, tidak valid, atau tak hingga.
+double? jsonDoubleOrNull(Object? value) {
+  if (value == null) return null;
+  final parsed = value is num ? value.toDouble() : double.tryParse('$value');
+  return parsed != null && parsed.isFinite ? parsed : null;
+}
+
 /// Boolean dari 0/1, "0"/"1", true/false, atau "true"/"false".
 bool jsonBool(Object? value, {required bool fallback}) {
   if (value == null) return fallback;

@@ -657,13 +657,13 @@ class SerfixProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getMessages(int requestId) =>
+  Future<List<ChatMessage>> getMessages(int requestId) =>
       ApiService.getMessages(requestId);
 
   Future<void> sendMessage(int requestId, String message) =>
       ApiService.sendMessage(requestId, message);
 
-  Future<Map<String, dynamic>?> getTracking(int requestId) =>
+  Future<RequestTracking?> getTracking(int requestId) =>
       ApiService.getTracking(requestId);
 
   Future<void> updateTracking({
@@ -683,7 +683,7 @@ class SerfixProvider extends ChangeNotifier {
         note: note,
       );
 
-  Future<List<Map<String, dynamic>>> getAttachments(int requestId) =>
+  Future<List<RequestAttachment>> getAttachments(int requestId) =>
       ApiService.getAttachments(requestId);
 
   Future<void> uploadAttachment({
@@ -704,7 +704,7 @@ class SerfixProvider extends ChangeNotifier {
     await refresh();
   }
 
-  Future<Map<String, dynamic>?> getReview(int requestId) =>
+  Future<ServiceReview?> getReview(int requestId) =>
       ApiService.getReview(requestId);
 
   Future<void> saveReview(int requestId, int rating, String review) =>
@@ -780,13 +780,13 @@ class SerfixProvider extends ChangeNotifier {
     await refresh();
   }
 
-  Future<List<Map<String, dynamic>>> getAssetHistory(int assetId) =>
+  Future<List<AssetServiceRecord>> getAssetHistory(int assetId) =>
       ApiService.getAssetHistory(assetId);
 
-  Future<Map<String, dynamic>?> getInvoice(int requestId) =>
+  Future<Invoice?> getInvoice(int requestId) =>
       ApiService.getInvoice(requestId);
 
-  Future<List<Map<String, dynamic>>> getReschedules(int requestId) =>
+  Future<List<RescheduleProposal>> getReschedules(int requestId) =>
       ApiService.getReschedules(requestId);
 
   Future<void> proposeReschedule({
@@ -863,7 +863,7 @@ class SerfixProvider extends ChangeNotifier {
     await refresh();
   }
 
-  Future<List<Map<String, dynamic>>> getSlotAvailability({
+  Future<List<SlotAvailability>> getSlotAvailability({
     required String area,
     required int categoryId,
     required DateTime date,
@@ -871,11 +871,10 @@ class SerfixProvider extends ChangeNotifier {
       ApiService.getSlotAvailability(
           area: area, categoryId: categoryId, date: date);
 
-  Future<Map<String, dynamic>> getTechnicianProfile(int id) =>
+  Future<TechnicianProfile> getTechnicianProfile(int id) =>
       ApiService.getTechnicianProfile(id);
 
-  Future<List<Map<String, dynamic>>> getServiceAreas() =>
-      ApiService.getServiceAreas();
+  Future<List<ServiceArea>> getServiceAreas() => ApiService.getServiceAreas();
 
   Future<void> saveServiceArea({
     int? id,
@@ -896,7 +895,7 @@ class SerfixProvider extends ChangeNotifier {
         operatingDays: operatingDays,
       );
 
-  Future<List<Map<String, dynamic>>> getStockTransactions() =>
+  Future<List<StockTransaction>> getStockTransactions() =>
       ApiService.getStockTransactions();
 
   Future<void> adjustStock({

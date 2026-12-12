@@ -39,7 +39,7 @@ class _TechnicianProfileBody extends StatefulWidget {
     required this.controller,
   });
 
-  final Future<Map<String, dynamic>> Function() load;
+  final Future<TechnicianProfile> Function() load;
   final String fallbackName;
   final ScrollController controller;
 
@@ -48,11 +48,11 @@ class _TechnicianProfileBody extends StatefulWidget {
 }
 
 class _TechnicianProfileBodyState extends State<_TechnicianProfileBody> {
-  late Future<Map<String, dynamic>> _future = widget.load();
+  late Future<TechnicianProfile> _future = widget.load();
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Map<String, dynamic>>(
+    return FutureBuilder<TechnicianProfile>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
@@ -98,29 +98,20 @@ class _ProfileContent extends StatelessWidget {
     required this.controller,
   });
 
-  final Map<String, dynamic> data;
+  final TechnicianProfile data;
   final String fallbackName;
   final ScrollController controller;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final name = (data['name'] as String?)?.trim().isNotEmpty == true
-        ? data['name'] as String
-        : fallbackName;
-    final rating = (data['rating_average'] as num?)?.toDouble();
-    final reviewCount = (data['review_count'] as num?)?.toInt() ?? 0;
-    final jobs = (data['completed_jobs'] as num?)?.toInt() ?? 0;
-    final skills = (data['skills'] as String? ?? '')
-        .split(',')
-        .map((skill) => skill.trim())
-        .where((skill) => skill.isNotEmpty)
-        .toList();
-    final joined = DateTime.tryParse('${data['joined_at']}');
-    final reviews = (data['recent_reviews'] as List? ?? [])
-        .whereType<Map>()
-        .map(Map<String, dynamic>.from)
-        .toList();
+    final name = data.name.isNotEmpty ? data.name : fallbackName;
+    final rating = data.ratingAverage;
+    final reviewCount = data.reviewCount;
+    final jobs = data.completedJobs;
+    final skills = data.skills;
+    final joined = data.joinedAt;
+    final reviews = data.recentReviews;
 
     return ListView(
       controller: controller,
@@ -215,8 +206,8 @@ class _ProfileContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.x3),
         Text(
           [
-            if ((data['service_area'] as String?)?.isNotEmpty == true)
-              'Area ${data['service_area']}',
+            if (data.serviceArea?.isNotEmpty == true)
+              'Area ${data.serviceArea}',
             if (joined != null) 'Bergabung ${_monthYear(joined)}',
           ].join(' · '),
           style: theme.textTheme.bodySmall,
@@ -282,15 +273,15 @@ class _Stat extends StatelessWidget {
 class _ReviewTile extends StatelessWidget {
   const _ReviewTile({required this.review});
 
-  final Map<String, dynamic> review;
+  final TechnicianReview review;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final rating = (review['rating'] as num?)?.toInt().clamp(0, 5) ?? 0;
-    final text = (review['review'] as String? ?? '').trim();
-    final date = DateTime.tryParse('${review['created_at']}');
-    final author = review['customer_first_name']?.toString() ?? 'Pelanggan';
+    final rating = review.rating;
+    final text = review.review;
+    final date = review.createdAt;
+    final author = review.customerFirstName;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.x3),
       child: Semantics(
@@ -304,8 +295,12 @@ class _ReviewTile extends StatelessWidget {
             Row(
               children: [
                 for (var i = 0; i < 5; i++)
-                  Icon(i < rating ? Icons.star_rounded : Icons.star_border_rounded,
-                      size: 16, color: const Color(0xFFB26A00)),
+                  Icon(
+                      i < rating
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                      size: 16,
+                      color: const Color(0xFFB26A00)),
                 const SizedBox(width: AppSpacing.x2),
                 Expanded(
                   child: Text(

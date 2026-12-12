@@ -15,7 +15,7 @@ class AreaManagementList extends StatefulWidget {
 }
 
 class _AreaManagementListState extends State<AreaManagementList> {
-  List<Map<String, dynamic>> _areas = [];
+  List<ServiceArea> _areas = [];
   bool _loading = true;
 
   @override
@@ -35,18 +35,16 @@ class _AreaManagementListState extends State<AreaManagementList> {
     }
   }
 
-  Future<void> _edit({Map<String, dynamic>? area}) async {
-    final name = TextEditingController(text: area?['name']?.toString() ?? '');
+  Future<void> _edit({ServiceArea? area}) async {
+    final name = TextEditingController(text: area?.name ?? '');
     final radius =
-        TextEditingController(text: area?['radius_km']?.toString() ?? '10');
-    final fee =
-        TextEditingController(text: area?['travel_fee']?.toString() ?? '0');
-    final opening = TextEditingController(
-        text: area?['opening_time']?.toString() ?? '08:00');
-    final closing = TextEditingController(
-        text: area?['closing_time']?.toString() ?? '17:00');
-    final days = TextEditingController(
-        text: area?['operating_days']?.toString() ?? 'Senin-Sabtu');
+        TextEditingController(text: area?.radiusKm.toString() ?? '10');
+    final fee = TextEditingController(
+        text: area == null ? '0' : _feeText(area.travelFee));
+    final opening = TextEditingController(text: area?.openingTime ?? '08:00');
+    final closing = TextEditingController(text: area?.closingTime ?? '17:00');
+    final days =
+        TextEditingController(text: area?.operatingDays ?? 'Senin-Sabtu');
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -103,7 +101,7 @@ class _AreaManagementListState extends State<AreaManagementList> {
         await runWithFeedback(
           context,
           () => context.read<SerfixProvider>().saveServiceArea(
-                id: area == null ? null : (area['id'] as num).toInt(),
+                id: area?.id,
                 name: name.text.trim(),
                 radiusKm: radiusKm,
                 travelFee: travelFee,
@@ -148,11 +146,10 @@ class _AreaManagementListState extends State<AreaManagementList> {
               ..._areas.map((area) => ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.location_on_outlined),
-                    title: Text(area['name']?.toString() ?? ''),
+                    title: Text(area.name),
                     subtitle: Text(
-                        '${area['radius_km']} km · ${area['opening_time']}–${area['closing_time']} · ${area['operating_days']}'),
-                    trailing: Text(formatRupiah(
-                        double.tryParse('${area['travel_fee']}') ?? 0)),
+                        '${area.radiusKm} km · ${area.openingTime}–${area.closingTime} · ${area.operatingDays}'),
+                    trailing: Text(formatRupiah(area.travelFee)),
                     onTap: () => _edit(area: area),
                   )),
           ],
@@ -161,3 +158,7 @@ class _AreaManagementListState extends State<AreaManagementList> {
     );
   }
 }
+
+/// Biaya untuk kolom isian: tanpa ".0" bila bilangan bulat.
+String _feeText(double fee) =>
+    fee == fee.roundToDouble() ? fee.toStringAsFixed(0) : fee.toString();

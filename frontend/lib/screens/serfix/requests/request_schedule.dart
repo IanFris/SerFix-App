@@ -45,7 +45,7 @@ Future<void> openRequestReschedule(BuildContext context,
                   ],
                 ),
                 const SizedBox(height: AppSpacing.x3),
-                FutureBuilder<List<Map<String, dynamic>>>(
+                FutureBuilder<List<RescheduleProposal>>(
                   future: future,
                   builder: (_, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
@@ -70,16 +70,13 @@ Future<void> openRequestReschedule(BuildContext context,
                         separatorBuilder: (_, __) => const Divider(),
                         itemBuilder: (_, index) {
                           final item = items[index];
-                          final id = int.tryParse('${item['id']}') ?? 0;
-                          final proposedBy =
-                              int.tryParse('${item['proposed_by']}') ?? 0;
-                          final status =
-                              item['status']?.toString() ?? 'pending';
+                          final id = item.id;
+                          final proposedBy = item.proposedBy;
+                          final status = item.status;
                           final canRespond = status == 'pending' &&
                               currentUserId != null &&
                               proposedBy != currentUserId;
-                          final when = DateTime.tryParse(
-                              item['proposed_at']?.toString() ?? '');
+                          final when = item.proposedAt;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -87,11 +84,11 @@ Future<void> openRequestReschedule(BuildContext context,
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(Icons.schedule_outlined),
                                 title: Text(when == null
-                                    ? '${item['proposed_at']}'
+                                    ? item.rawProposedAt
                                     : formatDateTime(when.toLocal())),
                                 subtitle: Text(
-                                  'Pengusul: ${item['proposer_name'] ?? 'Pengguna'} · Status: $status'
-                                  '${(item['reason']?.toString().isNotEmpty ?? false) ? '\nAlasan: ${item['reason']}' : ''}',
+                                  'Pengusul: ${item.proposerName ?? 'Pengguna'} · Status: $status'
+                                  '${item.reason.isNotEmpty ? '\nAlasan: ${item.reason}' : ''}',
                                 ),
                               ),
                               if (canRespond && id > 0)

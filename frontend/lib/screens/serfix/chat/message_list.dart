@@ -129,7 +129,7 @@ class _ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<_ChatScreen> {
   final _messageController = TextEditingController();
-  List<Map<String, dynamic>> _messages = [];
+  List<ChatMessage> _messages = [];
   bool _loading = true;
   String? _loadError;
   bool _sending = false;
@@ -158,8 +158,7 @@ class _ChatScreenState extends State<_ChatScreen> {
           await context.read<SerfixProvider>().getMessages(widget.request.id);
       if (!mounted) return;
       final unchanged = messages.length == _messages.length &&
-          (messages.isEmpty ||
-              '${messages.last['id']}' == '${_messages.last['id']}');
+          (messages.isEmpty || messages.last.id == _messages.last.id);
       if (!unchanged || _loadError != null) {
         setState(() {
           _messages = messages;
@@ -320,13 +319,10 @@ class _ChatScreenState extends State<_ChatScreen> {
                               }
                               final item =
                                   _messages[_messages.length - index - 1];
-                              final isMine = int.tryParse(
-                                    '${item['sender_id']}',
-                                  ) ==
-                                  user?.id;
+                              final isMine = item.senderId == user?.id;
                               return _ChatMessageBubble(
-                                message: item['message']?.toString() ?? '',
-                                timestamp: item['created_at']?.toString(),
+                                message: item.message,
+                                timestamp: item.createdAt,
                                 isMine: isMine,
                               );
                             },
@@ -435,7 +431,7 @@ class _ChatMessageBubble extends StatelessWidget {
   });
 
   final String message;
-  final String? timestamp;
+  final DateTime? timestamp;
   final bool isMine;
 
   @override
@@ -512,8 +508,7 @@ String _chatContactName(User? user, SerfixRequest request) {
 String _chatInitial(String name) =>
     name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
 
-String _chatTime(String? rawTimestamp) {
-  final timestamp = DateTime.tryParse(rawTimestamp ?? '');
+String _chatTime(DateTime? timestamp) {
   if (timestamp == null) return '';
   final time = timestamp.toLocal();
   return '${time.hour.toString().padLeft(2, '0')}:'

@@ -57,3 +57,34 @@ class CustomerAsset {
         'notes': notes,
       };
 }
+
+/// Riwayat servis sebuah aset pelanggan (action=asset_history).
+class AssetServiceRecord {
+  const AssetServiceRecord({
+    required this.id,
+    this.requestId,
+    this.performedAt,
+    this.rawPerformedAt = '',
+    this.description = '',
+    this.cost = 0,
+  });
+
+  final int id;
+  final int? requestId;
+  final DateTime? performedAt;
+
+  /// Nilai asli dari server, ditampilkan bila [performedAt] tidak terbaca.
+  final String rawPerformedAt;
+  final String description;
+  final double cost;
+
+  factory AssetServiceRecord.fromJson(Map<String, dynamic> json) =>
+      AssetServiceRecord(
+        id: jsonIntOrNull(json['id']) ?? 0,
+        requestId: jsonIntOrNull(json['service_request_id']),
+        performedAt: jsonDateOrNull(json['performed_at']),
+        rawPerformedAt: jsonString(json['performed_at']),
+        description: jsonString(json['description']),
+        cost: jsonDoubleOrNull(json['cost']) ?? 0,
+      );
+}

@@ -21,7 +21,7 @@ Future<void> openRequestAttachments(BuildContext context,
     useSafeArea: true,
     builder: (_) => StatefulBuilder(
       builder: (sheetContext, setSheetState) {
-        final files = Future<List<Map<String, dynamic>>>(
+        final files = Future<List<RequestAttachment>>(
             () => provider.getAttachments(request.id));
         Future<void> uploadPickedImage(ImageSource source) async {
           final picked = await ImagePicker()
@@ -66,7 +66,7 @@ Future<void> openRequestAttachments(BuildContext context,
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                FutureBuilder<List<Map<String, dynamic>>>(
+                FutureBuilder<List<RequestAttachment>>(
                   future: files,
                   builder: (_, snapshot) {
                     if (!snapshot.hasData) {
@@ -85,13 +85,11 @@ Future<void> openRequestAttachments(BuildContext context,
                       height: 220,
                       child: ListView(
                         children: snapshot.data!.map((item) {
-                          final path = item['file_path']?.toString() ?? '';
+                          final path = item.filePath;
                           final imageUrl = path.isEmpty
                               ? ''
                               : '${ApiConstants.baseUrl}/$path';
-                          final isImage = RegExp(r'\.(jpg|jpeg|png|webp|gif)$',
-                                  caseSensitive: false)
-                              .hasMatch(path);
+                          final isImage = item.isImage;
                           return ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: isImage && imageUrl.isNotEmpty
@@ -106,12 +104,12 @@ Future<void> openRequestAttachments(BuildContext context,
                                           const Icon(Icons.image_outlined),
                                     ),
                                   )
-                                : Icon(item['kind'] == 'signature'
+                                : Icon(item.isSignature
                                     ? Icons.draw_outlined
                                     : Icons.attach_file),
-                            title: Text(item['file_name']?.toString() ?? ''),
+                            title: Text(item.fileName),
                             subtitle: Text(
-                                '${_attachmentKindLabel(item['kind']?.toString())} · ${item['uploader_name']}'),
+                                '${_attachmentKindLabel(item.kind)} · ${item.uploaderName}'),
                             trailing: isImage && imageUrl.isNotEmpty
                                 ? const Icon(Icons.zoom_in)
                                 : null,
@@ -119,8 +117,9 @@ Future<void> openRequestAttachments(BuildContext context,
                                 ? () => _previewImage(
                                       sheetContext,
                                       imageUrl,
-                                      item['file_name']?.toString() ??
-                                          'Lampiran',
+                                      item.fileName.isEmpty
+                                          ? 'Lampiran'
+                                          : item.fileName,
                                     )
                                 : null,
                           );

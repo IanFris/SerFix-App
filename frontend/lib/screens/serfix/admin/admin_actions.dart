@@ -54,12 +54,14 @@ Future<void> openStockTransactions(BuildContext context) async {
                           .map((item) => ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(Icons.swap_horiz),
-                                title: Text(item['part_name']?.toString() ??
-                                    'Sparepart'),
+                                title: Text(item.partName.isEmpty
+                                    ? 'Sparepart'
+                                    : item.partName),
                                 subtitle: Text(
-                                    '${item['type']} · ${item['quantity']} unit · ${item['notes'] ?? ''}'),
-                                trailing:
-                                    Text(item['created_at']?.toString() ?? ''),
+                                    '${item.type} · ${item.quantity} unit · ${item.notes}'),
+                                trailing: Text(item.createdAt == null
+                                    ? ''
+                                    : formatDateTime(item.createdAt!)),
                               ))
                           .toList(),
                     ),
