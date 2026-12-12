@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../providers/serfix_provider.dart';
 import 'serfix_components.dart';
@@ -300,7 +301,7 @@ class _ReviewTile extends StatelessWidget {
                           ? Icons.star_rounded
                           : Icons.star_border_rounded,
                       size: 16,
-                      color: const Color(0xFFB26A00)),
+                      color: AppColors.warning),
                 const SizedBox(width: AppSpacing.x2),
                 Expanded(
                   child: Text(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -52,11 +54,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: SerfixAppBar(
-        title: 'SerFix',
-        subtitle: 'Akun baru untuk layanan rumah',
+        title: 'Daftar akun',
         leading: IconButton(
           tooltip: 'Kembali',
           constraints: const BoxConstraints(
@@ -72,157 +74,112 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.x4),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.x5,
+                AppSpacing.x6,
+                AppSpacing.x5,
+                AppSpacing.x8,
+              ),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.x4),
-                      decoration: BoxDecoration(
-                        color: AppColors.neutral100,
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusLg),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: AppSpacing.serviceIconBox,
-                            height: AppSpacing.serviceIconBox,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusMd,
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.verified_user_outlined,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.x3),
-                          Expanded(
-                            child: Text(
-                              'Akun aman untuk memantau servis dan garansi.',
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.x6),
-                    Text(
-                      'Mulai dengan SerFix',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
+                    Text('Buat akun SerFix',
+                        style: theme.textTheme.headlineSmall),
                     const SizedBox(height: AppSpacing.x2),
                     Text(
-                      'Buat akun untuk memesan layanan, berbicara dengan '
-                      'teknisi, dan melihat riwayat perangkat.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.neutral600,
-                          ),
+                      'Dengan akun, Anda bisa memesan teknisi, chat selama '
+                      'servis, dan menyimpan riwayat perangkat serta garansinya.',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: AppSpacing.x6),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.x4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Data akun',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: AppSpacing.x4),
-                            TextFormField(
-                              controller: _nameController,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Nama lengkap',
-                                hintText: 'Contoh: Budi Santoso',
-                                prefixIcon: Icon(Icons.person_outline),
-                              ),
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                      ? 'Nama wajib diisi'
-                                      : null,
-                            ),
-                            const SizedBox(height: AppSpacing.x3),
-                            TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Email',
-                                hintText: 'nama@email.com',
-                                prefixIcon: Icon(Icons.alternate_email_rounded),
-                              ),
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Email wajib diisi';
-                                }
-                                if (!value.contains('@')) {
-                                  return 'Format email tidak valid';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: AppSpacing.x3),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.done,
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                prefixIcon:
-                                    const Icon(Icons.lock_outline_rounded),
-                                suffixIcon: IconButton(
-                                  tooltip: _obscurePassword
-                                      ? 'Tampilkan password'
-                                      : 'Sembunyikan password',
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                  ),
-                                  onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                ),
-                              ),
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Password wajib diisi';
-                                }
-                                if (value.length < 6) {
-                                  return 'Password minimal 6 karakter';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: AppSpacing.x4),
-                            SerfixPrimaryButton(
-                              label: 'Buat akun',
-                              icon: Icons.arrow_forward_rounded,
-                              isLoading: auth.isLoading,
-                              onPressed: auth.isLoading ? null : _register,
-                            ),
-                          ],
+                    TextFormField(
+                      controller: _nameController,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      decoration: const InputDecoration(
+                        labelText: 'Nama lengkap',
+                        hintText: 'Contoh: Budi Santoso',
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'Nama wajib diisi'
+                              : null,
+                    ),
+                    const SizedBox(height: AppSpacing.x3),
+                    TextFormField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(
+                        labelText: 'Email',
+                        hintText: 'nama@email.com',
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Email wajib diisi';
+                        }
+                        if (!value.contains('@')) {
+                          return 'Format email tidak valid';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.x3),
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.newPassword],
+                      onFieldSubmitted: (_) {
+                        if (!auth.isLoading) unawaited(_register());
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        helperText: 'Minimal 6 karakter.',
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Tampilkan password'
+                              : 'Sembunyikan password',
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
                         ),
                       ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Password wajib diisi';
+                        }
+                        if (value.length < 6) {
+                          return 'Password minimal 6 karakter';
+                        }
+                        return null;
+                      },
                     ),
+                    const SizedBox(height: AppSpacing.x6),
+                    SerfixPrimaryButton(
+                      label: 'Buat akun',
+                      isLoading: auth.isLoading,
+                      onPressed: auth.isLoading ? null : _register,
+                    ),
+                    const SizedBox(height: AppSpacing.x6),
+                    const Divider(),
                     const SizedBox(height: AppSpacing.x3),
                     Wrap(
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          'Sudah punya akun?',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
+                        Text('Sudah punya akun?',
+                            style: theme.textTheme.bodyMedium),
                         TextButton(
                           onPressed: () => Navigator.of(context).pop(),
                           child: const Text('Masuk di sini'),

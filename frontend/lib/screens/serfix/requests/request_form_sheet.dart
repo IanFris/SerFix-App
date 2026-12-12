@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
@@ -247,7 +246,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
               width: AppSpacing.dragHandleWidth,
               height: AppSpacing.dragHandleHeight,
               decoration: BoxDecoration(
-                color: AppColors.neutral300,
+                color: Theme.of(context).colorScheme.outlineVariant,
                 borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
               ),
             ),

@@ -86,9 +86,9 @@ class PaymentList extends StatelessWidget {
                         : null,
                   )),
             if (pending.isNotEmpty)
-              const Text(
+              Text(
                 'Pastikan dana benar-benar diterima sebelum menandai pembayaran lunas.',
-                style: TextStyle(fontSize: 11, color: Color(0xFF72808C)),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
           ],
         ),
@@ -210,9 +210,9 @@ class StaffList extends StatelessWidget {
                       : null,
                 );
               }),
-            const Text(
+            Text(
               'Peran pelanggan dibuat melalui registrasi; akun teknisi/admin/manajer dikelola di sini.',
-              style: TextStyle(fontSize: 11, color: Color(0xFF72808C)),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),

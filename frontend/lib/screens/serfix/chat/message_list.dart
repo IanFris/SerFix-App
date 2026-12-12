@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../models/user.dart';
 import '../../../providers/auth_provider.dart';
@@ -54,18 +53,7 @@ class MessageList extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 25,
-                          backgroundColor:
-                              AppColors.primary.withValues(alpha: 0.12),
-                          foregroundColor: AppColors.primary,
-                          child: Text(
-                            _chatInitial(contact),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
+                        SerfixAvatar(name: contact, radius: 24),
                         const SizedBox(width: AppSpacing.x3),
                         Expanded(
                           child: Column(
@@ -223,8 +211,6 @@ class _ChatScreenState extends State<_ChatScreen> {
     final contact = _chatContactName(user, widget.request);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppColors.secondary,
-        foregroundColor: Colors.white,
         leading: IconButton(
           tooltip: 'Kembali',
           onPressed: () => Navigator.of(context).maybePop(),
@@ -233,15 +219,7 @@ class _ChatScreenState extends State<_ChatScreen> {
         titleSpacing: 0,
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.white.withValues(alpha: 0.18),
-              foregroundColor: Colors.white,
-              child: Text(
-                _chatInitial(contact),
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
+            SerfixAvatar(name: contact, radius: 18),
             const SizedBox(width: AppSpacing.x2),
             Expanded(
               child: Column(
@@ -252,17 +230,13 @@ class _ChatScreenState extends State<_ChatScreen> {
                     contact,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: Colors.white,
-                        ),
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
                   Text(
                     '${widget.request.service} · #${widget.request.id}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.78),
-                        ),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -276,9 +250,7 @@ class _ChatScreenState extends State<_ChatScreen> {
           children: [
             Expanded(
               child: Container(
-                color: Theme.of(context).brightness == Brightness.light
-                    ? const Color(0xFFF2F0EA)
-                    : Theme.of(context).scaffoldBackgroundColor,
+                color: Theme.of(context).scaffoldBackgroundColor,
                 child: _loading
                     ? const Padding(
                         padding: EdgeInsets.all(AppSpacing.x4),
@@ -377,12 +349,9 @@ class _ChatScreenState extends State<_ChatScreen> {
                       decoration: InputDecoration(
                         hintText: 'Tulis pesan',
                         filled: true,
-                        fillColor:
-                            Theme.of(context).brightness == Brightness.light
-                                ? const Color(0xFFF4F5F5)
-                                : Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainerHighest,
+                        fillColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.x4,
                           vertical: AppSpacing.x3,
@@ -415,16 +384,17 @@ class _ChatScreenState extends State<_ChatScreen> {
                       tooltip: 'Kirim pesan',
                       onPressed: _sending ? null : _send,
                       style: IconButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onPrimary,
                       ),
                       icon: _sending
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: Theme.of(context).colorScheme.onPrimary,
                               ),
                             )
                           : const Icon(Icons.send_rounded, size: 20),
@@ -455,8 +425,13 @@ class _ChatMessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    // Pesan sendiri: tint warna utama di atas permukaan (bukan hijau ala
+    // aplikasi chat lain). Kontras teks diuji: 13:1 terang, 8,9:1 gelap.
     final bubbleColor = isMine
-        ? (isDark ? const Color(0xFF245C43) : const Color(0xFFD9FDD3))
+        ? Color.alphaBlend(
+            theme.colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.14),
+            theme.colorScheme.surface,
+          )
         : theme.colorScheme.surface;
 
     return Align(
@@ -481,13 +456,9 @@ class _ChatMessageBubble extends StatelessWidget {
               bottomLeft: Radius.circular(isMine ? 16 : 4),
               bottomRight: Radius.circular(isMine ? 4 : 16),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.12 : 0.04),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
-              ),
-            ],
+            border: isMine
+                ? null
+                : Border.all(color: theme.colorScheme.outlineVariant),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -500,7 +471,7 @@ class _ChatMessageBubble extends StatelessWidget {
                   _chatTime(timestamp),
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontSize: 10,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.52),
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -521,9 +492,6 @@ String _chatContactName(User? user, SerfixRequest request) {
   }
   return request.customerName.isEmpty ? 'Pelanggan' : request.customerName;
 }
-
-String _chatInitial(String name) =>
-    name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
 
 String _chatTime(DateTime? timestamp) {
   if (timestamp == null) return '';

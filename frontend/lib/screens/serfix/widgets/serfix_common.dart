@@ -3,31 +3,17 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 
+/// Judul bagian: cukup teks. Hierarki datang dari ukuran dan jarak, tanpa
+/// garis atau ikon hiasan.
 class SectionHeading extends StatelessWidget {
   const SectionHeading({super.key, required this.title});
 
   final String title;
 
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: AppSpacing.x1,
-            height: AppSpacing.iconMedium,
-            decoration: BoxDecoration(
-              color: AppColors.accent,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.x2),
-          Flexible(
-            child: Text(
-              title,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        child: Text(title, style: Theme.of(context).textTheme.titleSmall),
       );
 }
 

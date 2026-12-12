@@ -33,19 +33,8 @@ class AccountPage extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.x4),
             child: Row(
               children: [
-                Container(
-                  width: AppSpacing.appLogoSize,
-                  height: AppSpacing.appLogoSize,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  ),
-                  child: Icon(
-                    user?.isGuest == true
-                        ? Icons.person_outline
-                        : roleIcon(role),
-                    color: AppColors.primary,
-                  ),
+                SerfixAvatar(
+                  name: user?.isGuest == true ? 'Tamu' : user?.name ?? '',
                 ),
                 const SizedBox(width: AppSpacing.x3),
                 Expanded(
@@ -68,11 +57,13 @@ class AccountPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                SerfixStatusBadge(
-                  label: user?.isGuest == true ? 'Tamu' : role.label,
-                  color: AppColors.primary,
-                  icon: Icons.verified_user_outlined,
-                ),
+                // Peran hanya relevan untuk staf; pelanggan tidak perlu label.
+                if (user?.isGuest != true && role != SerfixRole.customer)
+                  SerfixStatusBadge(
+                    label: role.label,
+                    color: Theme.of(context).colorScheme.primary,
+                    icon: roleIcon(role),
+                  ),
               ],
             ),
           ),
@@ -81,8 +72,7 @@ class AccountPage extends StatelessWidget {
           const SizedBox(height: AppSpacing.x3),
           Card(
             child: ListTile(
-              leading: const Icon(Icons.work_history_outlined,
-                  color: AppColors.primary),
+              leading: const Icon(Icons.work_history_outlined),
               title: const Text('Absensi, shift & rute harian'),
               subtitle: const Text(
                   'Check-in/out GPS, jadwal shift, dan urutan kunjungan'),
@@ -102,8 +92,7 @@ class AccountPage extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.location_on_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.location_on_outlined),
                   title: const Text('Buku alamat tersimpan'),
                   subtitle:
                       const Text('Kelola alamat rumah/kantor & titik GPS'),
@@ -115,8 +104,7 @@ class AccountPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.loyalty_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.loyalty_outlined),
                   title: const Text('Voucher, poin loyalty & referral'),
                   subtitle:
                       const Text('Tukar poin, lihat promo, dan kode referral'),
@@ -128,8 +116,7 @@ class AccountPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.event_repeat_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.event_repeat_outlined),
                   title: const Text('Langganan perawatan berkala'),
                   subtitle:
                       const Text('Jadwal cuci & perawatan rutin otomatis'),
@@ -156,7 +143,6 @@ class AccountPage extends StatelessWidget {
           const SizedBox(height: AppSpacing.x2),
           SerfixPrimaryButton(
             label: 'Masuk atau daftar',
-            icon: Icons.login,
             onPressed: context.read<AuthProvider>().logout,
           ),
         ],
@@ -183,8 +169,7 @@ class AccountPage extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.confirmation_number_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.confirmation_number_outlined),
                   title: const Text('Kelola voucher promo'),
                   subtitle:
                       const Text('Buat kode diskon nominal atau persentase'),
@@ -196,8 +181,7 @@ class AccountPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.cancel_schedule_send_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.cancel_schedule_send_outlined),
                   title: const Text('Pembatalan & refund'),
                   subtitle: const Text(
                       'Tinjau pengajuan pembatalan dan proses refund'),
@@ -209,8 +193,7 @@ class AccountPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.groups_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.groups_outlined),
                   title: const Text('Tenaga kerja, shift & rute'),
                   subtitle: const Text(
                       'Pantau absensi teknisi, atur shift dan rute harian'),
@@ -222,8 +205,7 @@ class AccountPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.assessment_outlined,
-                      color: AppColors.primary),
+                  leading: const Icon(Icons.assessment_outlined),
                   title: const Text('Laporan CSV, audit & backup'),
                   subtitle: const Text(
                       'Export laporan bulanan, log aktivitas, dan cadangan database'),
@@ -236,8 +218,7 @@ class AccountPage extends StatelessWidget {
                 if (role == SerfixRole.admin) ...[
                   const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Icons.category_outlined,
-                        color: AppColors.primary),
+                    leading: const Icon(Icons.category_outlined),
                     title: const Text('Kelola katalog layanan'),
                     subtitle: const Text(
                         'Tambah/ubah kategori servis, tarif dasar, durasi & garansi'),

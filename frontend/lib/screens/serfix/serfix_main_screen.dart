@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/serfix_provider.dart';
@@ -184,16 +183,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       appBar: SerfixAppBar(
         title: 'SerFix',
         subtitle: _navItem(tab, role).label,
-        leading: Container(
-          width: AppSpacing.appLogoSize,
-          height: AppSpacing.appLogoSize,
-          decoration: BoxDecoration(
-            color: AppColors.accent.withValues(alpha: 0.42),
-            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-          ),
-          child: const Icon(Icons.handyman_rounded,
-              color: AppColors.primary, size: AppSpacing.iconLarge),
-        ),
+        leading: const SerfixBrandMark(),
         actions: [
           if (!auth.isGuest)
             IconButton(
@@ -219,37 +209,41 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                     provider.unreadCount > 0
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_none_outlined,
-                    color: AppColors.neutral700,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
             ),
-          const SizedBox(width: AppSpacing.x1),
-          Container(
-            constraints: const BoxConstraints(minHeight: 36),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2),
-            decoration: BoxDecoration(
-              color: AppColors.neutral100,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+          // Chip peran hanya untuk staf (yang bisa berganti konteks kerja);
+          // pelanggan dan tamu tidak perlu diberi tahu perannya.
+          if (!auth.isGuest && role != SerfixRole.customer) ...[
+            const SizedBox(width: AppSpacing.x1),
+            Container(
+              constraints: const BoxConstraints(minHeight: 36),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x2),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    roleIcon(role),
+                    size: AppSpacing.iconSmall,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  const SizedBox(width: AppSpacing.x1),
+                  Text(
+                    role.label,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                  ),
+                ],
+              ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  auth.isGuest ? Icons.person_outline : roleIcon(role),
-                  size: AppSpacing.iconSmall,
-                  color: AppColors.secondary,
-                ),
-                const SizedBox(width: AppSpacing.x1),
-                Text(
-                  auth.isGuest ? 'Tamu' : role.label,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: AppColors.secondary,
-                      ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ],
       ),
       body: Column(
@@ -421,8 +415,8 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                   leading: Icon(
                                     _notificationIcon(item.type),
                                     color: unread
-                                        ? AppColors.primary
-                                        : AppColors.neutral500,
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(context).colorScheme.onSurfaceVariant,
                                   ),
                                   title: Text(
                                     item.title,
@@ -452,8 +446,8 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                           child: Container(
                                             width: 10,
                                             height: 10,
-                                            decoration: const BoxDecoration(
-                                              color: AppColors.primary,
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(context).colorScheme.primary,
                                               shape: BoxShape.circle,
                                             ),
                                           ),

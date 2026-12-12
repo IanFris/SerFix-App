@@ -162,19 +162,26 @@ OrderStatusInfo orderStatusOf(
   }
 }
 
-/// Warna teks/ikon status. Nilai terang sudah diuji ≥ 4,5:1 terhadap latar
-/// tint 10% miliknya sendiri; nilai gelap ≥ 4,5:1 di atas permukaan gelap.
+/// Warna teks/ikon status, satu warna berbeda per keadaan agar mudah
+/// dibedakan (selalu didampingi ikon + teks, tidak hanya warna):
+/// menunggu = kuning tanah, perlu persetujuan = bata, ditugaskan = biru
+/// batu, berjalan = hijau toska, selesai = hijau daun, batal = abu hangat.
+///
+/// Kontras sudah diuji: nilai terang ≥ 5,2:1 terhadap latar tint 10%
+/// miliknya sendiri; nilai gelap ≥ 6,5:1 di atas permukaan gelap maupun
+/// tint 10%-nya.
 Color orderToneColor(OrderTone tone, Brightness brightness) {
   final dark = brightness == Brightness.dark;
   return switch (tone) {
-    OrderTone.pending ||
-    OrderTone.attention =>
+    OrderTone.pending =>
       dark ? const Color(0xFFFFBE6B) : const Color(0xFF8A4B00),
-    OrderTone.info => dark ? const Color(0xFF8CC8FF) : const Color(0xFF124B35),
-    OrderTone.active => dark ? const Color(0xFFC9F36A) : const Color(0xFF087A3E),
+    OrderTone.attention =>
+      dark ? const Color(0xFFF4A27C) : const Color(0xFFA13F17),
+    OrderTone.info => dark ? const Color(0xFF9CC7E8) : const Color(0xFF2E5A77),
+    OrderTone.active => dark ? const Color(0xFF7DD3C8) : const Color(0xFF1C6B65),
     OrderTone.success =>
-      dark ? const Color(0xFF55D6A4) : const Color(0xFF0E6B48),
-    OrderTone.muted => dark ? const Color(0xFFB7C8CE) : const Color(0xFF4B626B),
+      dark ? const Color(0xFF7BC99A) : const Color(0xFF27704A),
+    OrderTone.muted => dark ? const Color(0xFFC4B6A6) : const Color(0xFF6F6152),
   };
 }
 

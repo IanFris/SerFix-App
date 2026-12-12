@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/serfix_components.dart';
@@ -183,9 +182,7 @@ class _TechnicianOptionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
-    final border = theme.brightness == Brightness.light
-        ? AppColors.neutral200
-        : AppColors.darkBorder;
+    final border = theme.colorScheme.outlineVariant;
 
     return Semantics(
       button: true,
@@ -212,18 +209,7 @@ class _TechnicianOptionCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: AppSpacing.serviceIconBox,
-                  height: AppSpacing.serviceIconBox,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.engineering_outlined,
-                    color: accent,
-                  ),
-                ),
+                SerfixAvatar(name: technician.name),
                 const SizedBox(width: AppSpacing.x3),
                 Expanded(
                   child: Column(
@@ -259,7 +245,7 @@ class _TechnicianOptionCard extends StatelessWidget {
                   selected
                       ? Icons.radio_button_checked_rounded
                       : Icons.radio_button_off_rounded,
-                  color: selected ? accent : AppColors.neutral500,
+                  color: selected ? accent : theme.colorScheme.onSurfaceVariant,
                 ),
               ],
             ),

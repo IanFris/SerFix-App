@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
@@ -39,17 +38,11 @@ class RequestCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: AppSpacing.serviceIconBox,
-                  height: AppSpacing.serviceIconBox,
-                  decoration: BoxDecoration(
-                    color: AppColors.neutral100,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  ),
-                  child: Icon(
-                    serviceIcon(request.service),
-                    color: AppColors.primary,
-                  ),
+                // Ikon polos (tanpa kotak berwarna) agar tetap tenang di
+                // mode terang maupun gelap.
+                Icon(
+                  serviceIcon(request.service),
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: AppSpacing.x3),
                 Expanded(

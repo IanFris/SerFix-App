@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../core/theme/app_colors.dart';
@@ -26,14 +25,23 @@ class SerfixAppBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(AppSpacing.appBarHeight);
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: Theme.of(context).scaffoldBackgroundColor,
+  Widget build(BuildContext context) {
+    // Seperti AppBar bawaan: halaman yang dibuka di atas halaman lain
+    // otomatis mendapat tombol kembali bila tidak diberi [leading].
+    final leading = this.leading ??
+        ((ModalRoute.of(context)?.canPop ?? false) ? const BackButton() : null);
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      // Scaffold memberi tinggi ekstra setinggi status bar; isi header
+      // harus berada di bawahnya.
+      child: SafeArea(
+        bottom: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4),
           child: Row(
             children: [
               if (leading != null) ...[
-                leading!,
+                leading,
                 const SizedBox(width: AppSpacing.x2),
               ],
               Expanded(
@@ -61,7 +69,86 @@ class SerfixAppBar extends StatelessWidget implements PreferredSizeWidget {
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
+}
+
+/// Tanda merek SerFix: kotak warna utama polos berisi ikon perkakas, tanpa
+/// gradien. Dipakai di header, splash, login, dan onboarding agar identitas
+/// visualnya satu.
+class SerfixBrandMark extends StatelessWidget {
+  const SerfixBrandMark({this.size = AppSpacing.appLogoSize, super.key});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    // Dekoratif: nama "SerFix" selalu tampil di sebelahnya.
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: colors.primary,
+          borderRadius: BorderRadius.circular(size * 0.28),
+        ),
+        child: Icon(
+          Icons.handyman_rounded,
+          color: colors.onPrimary,
+          size: size * 0.56,
+        ),
+      ),
+    );
+  }
+}
+
+/// Avatar inisial untuk orang (pelanggan, teknisi, staf). Inisial membawa
+/// informasi tentang siapa orangnya; ikon generik di dalam lingkaran tidak.
+class SerfixAvatar extends StatelessWidget {
+  const SerfixAvatar({required this.name, this.radius = 22, super.key});
+
+  final String name;
+  final double radius;
+
+  /// "Budi Santoso" → "BS", "Rina" → "R", kosong → "?".
+  static String initialsOf(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    String first(String word) =>
+        String.fromCharCode(word.runes.first).toUpperCase();
+    return parts.length == 1
+        ? first(parts.first)
+        : '${first(parts.first)}${first(parts.last)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Nama orangnya selalu tertulis di sebelah avatar.
+    return ExcludeSemantics(
+      child: CircleAvatar(
+        radius: radius,
+        backgroundColor: colors.primary.withValues(alpha: 0.14),
+        foregroundColor: theme.brightness == Brightness.light
+            ? AppColors.secondary
+            : colors.primary,
+        child: Text(
+          initialsOf(name),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: radius * 0.68,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SerfixPrimaryButton extends StatefulWidget {
@@ -190,172 +277,6 @@ class SerfixStatusBadge extends StatelessWidget {
       );
 }
 
-class SerfixServiceCard extends StatelessWidget {
-  const SerfixServiceCard({
-    required this.title,
-    required this.description,
-    required this.priceLabel,
-    required this.icon,
-    required this.onTap,
-    this.rating,
-    super.key,
-  });
-
-  final String title;
-  final String description;
-  final String priceLabel;
-  final IconData icon;
-  final VoidCallback onTap;
-  final String? rating;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final borderColor = Theme.of(context).brightness == Brightness.light
-        ? AppColors.neutral200
-        : AppColors.darkBorder;
-    return Semantics(
-      button: true,
-      label: '$title, $description, mulai $priceLabel',
-      child: Material(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        child: InkWell(
-          onTap: () {
-            unawaited(HapticFeedback.selectionClick());
-            onTap();
-          },
-          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          child: Ink(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-              border: Border.all(color: borderColor),
-            ),
-            padding: const EdgeInsets.all(AppSpacing.x3),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  height: AppSpacing.serviceArtHeight,
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  ),
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        right: AppSpacing.x2,
-                        top: AppSpacing.x2,
-                        child: Container(
-                          width: AppSpacing.serviceIconBox,
-                          height: AppSpacing.serviceIconBox,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: colors.primary.withValues(alpha: 0.08),
-                          ),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: AppSpacing.x3),
-                          child: Icon(
-                            icon,
-                            color: colors.primary,
-                            size: AppSpacing.iconExtraLarge,
-                          ),
-                        ),
-                      ),
-                      if (rating != null)
-                        Positioned(
-                          right: AppSpacing.x2,
-                          top: AppSpacing.x2,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.x2,
-                              vertical: AppSpacing.x1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surface,
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusPill,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.star_rounded,
-                                  size: AppSpacing.iconSmall,
-                                  color: AppColors.warning,
-                                ),
-                                Text(
-                                  rating!,
-                                  style:
-                                      Theme.of(context).textTheme.labelMedium,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.x2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: AppSpacing.x1),
-                Text(
-                  description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.x2,
-                    vertical: AppSpacing.x1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          priceLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.labelMedium?.copyWith(
-                                    color: colors.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: AppSpacing.iconSmall,
-                        color: colors.primary,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class SerfixBottomNavItem {
   const SerfixBottomNavItem({
     required this.label,
@@ -452,10 +373,14 @@ class SerfixBottomNavigation extends StatelessWidget {
   }
 }
 
+/// Keadaan kosong: judul yang menjelaskan, pesan tentang langkah berikutnya,
+/// dan (bila ada) tombol untuk melakukannya. Tanpa ilustrasi dekoratif;
+/// [icon] opsional bila membantu mengenali konteksnya.
 class SerfixEmptyState extends StatelessWidget {
   const SerfixEmptyState({
     required this.title,
     required this.message,
+    this.icon,
     this.actionLabel,
     this.onAction,
     super.key,
@@ -463,57 +388,46 @@ class SerfixEmptyState extends StatelessWidget {
 
   final String title;
   final String message;
+  final IconData? icon;
   final String? actionLabel;
   final VoidCallback? onAction;
 
-  static const _illustration = '''
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="128" viewBox="0 0 160 128" fill="none">
-  <rect x="34" y="18" width="92" height="72" rx="14" fill="#EAF1F3"/>
-  <path d="M47 41h66M54 55h52M61 69h38" stroke="#126B78" stroke-width="4" stroke-linecap="round"/>
-  <path d="M58 103c7-8 13-8 20 0s13 8 20 0 13-8 20 0" stroke="#55D6C2" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="126" cy="27" r="13" fill="#55D6C2"/>
-  <path d="m120 27 4 4 8-9" stroke="#10272E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-''';
-
   @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.x6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SvgPicture.string(
-                _illustration,
-                width: AppSpacing.emptyIllustrationWidth,
-                height: AppSpacing.emptyIllustrationHeight,
-                semanticsLabel: 'Ilustrasi layanan SerFix kosong',
-              ),
-              const SizedBox(height: AppSpacing.x4),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppSpacing.x2),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurface
-                          .withValues(alpha: 0.72),
-                    ),
-              ),
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: AppSpacing.x4),
-                TextButton(onPressed: onAction, child: Text(actionLabel!)),
-              ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final icon = this.icon;
+    final actionLabel = this.actionLabel;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 32, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(height: AppSpacing.x3),
             ],
-          ),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: AppSpacing.x4),
+              OutlinedButton(onPressed: onAction, child: Text(actionLabel)),
+            ],
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class SerfixSkeleton extends StatelessWidget {
@@ -573,7 +487,7 @@ class SerfixBottomSheetFrame extends StatelessWidget {
                   width: AppSpacing.dragHandleWidth,
                   height: AppSpacing.dragHandleHeight,
                   decoration: BoxDecoration(
-                    color: AppColors.neutral300,
+                    color: Theme.of(context).colorScheme.outlineVariant,
                     borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
                   ),
                 ),

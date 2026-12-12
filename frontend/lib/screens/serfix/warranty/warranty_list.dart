@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../providers/serfix_provider.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
@@ -50,7 +51,7 @@ class WarrantyList extends StatelessWidget {
                       Row(
                         children: [
                           const Icon(Icons.verified_user,
-                              color: Color(0xFF0F8B80)),
+                              color: AppColors.success),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(

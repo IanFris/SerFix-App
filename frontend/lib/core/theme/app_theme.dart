@@ -34,8 +34,8 @@ abstract final class AppTheme {
     final canvas = isLight ? AppColors.neutral50 : AppColors.darkCanvas;
     final surface = isLight ? Colors.white : AppColors.darkSurface;
     final border = isLight ? AppColors.neutral200 : AppColors.darkBorder;
-    final text = isLight ? AppColors.neutral900 : AppColors.neutral50;
-    final muted = isLight ? AppColors.neutral600 : AppColors.neutral300;
+    final text = isLight ? AppColors.neutral900 : AppColors.darkInk;
+    final muted = isLight ? AppColors.neutral600 : AppColors.darkMuted;
     final primary = isLight ? AppColors.primary : AppColors.accent;
 
     final scheme = ColorScheme.fromSeed(
@@ -48,8 +48,8 @@ abstract final class AppTheme {
       surface: surface,
       onSurface: text,
       surfaceContainerHighest:
-          isLight ? AppColors.neutral100 : const Color(0xFF203840),
-      error: isLight ? AppColors.error : const Color(0xFFFF858B),
+          isLight ? AppColors.neutral100 : AppColors.darkSurfaceHigh,
+      error: isLight ? AppColors.error : AppColors.darkError,
       onError: Colors.white,
     );
 
@@ -108,6 +108,24 @@ abstract final class AppTheme {
         errorStyle: const TextStyle(
           color: AppColors.error,
           fontWeight: FontWeight.w600,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: isLight ? Colors.white : AppColors.neutral900,
+          minimumSize: const Size(0, AppSpacing.tapTarget),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+          ),
+          textStyle: AppTypography.textTheme(brightness).labelLarge,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: primary,
+          textStyle: AppTypography.textTheme(brightness).labelLarge,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(

@@ -4,8 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../widgets/order_status.dart';
 import '../../widgets/serfix_components.dart';
 
+/// Tiga langkah cara kerja SerFix. Setiap halaman menampilkan potongan
+/// tampilan aplikasi yang sebenarnya (bukan ilustrasi), diberi label
+/// "Contoh tampilan".
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
     required this.onComplete,
@@ -21,28 +25,22 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   static const _pages = [
     _OnboardingPageData(
-      icon: Icons.ac_unit_outlined,
-      eyebrow: 'NYAMAN DARI RUMAH',
-      title: 'Perangkat rumah kembali prima.',
-      description:
-          'Pilih layanan AC dan elektronik rumah tangga, lalu atur jadwal '
-          'servis yang sesuai.',
+      title: 'Pilih layanan dan jam kedatangan',
+      description: 'Harga awal tiap layanan dan jumlah teknisi yang masih '
+          'kosong terlihat sebelum Anda memesan.',
+      preview: _SlotPreview(),
     ),
     _OnboardingPageData(
-      icon: Icons.engineering_outlined,
-      eyebrow: 'TEKNISI TERPILIH',
-      title: 'Serahkan pada ahlinya.',
-      description:
-          'Lihat keahlian teknisi dan pantau proses servis dari penugasan '
-          'sampai pekerjaan selesai.',
+      title: 'Setujui biaya sebelum dikerjakan',
+      description: 'Teknisi memeriksa dulu, lalu mengirim estimasi. '
+          'Pekerjaan baru dimulai setelah Anda setuju.',
+      preview: _ApprovalPreview(),
     ),
     _OnboardingPageData(
-      icon: Icons.receipt_long_outlined,
-      eyebrow: 'BIAYA LEBIH JELAS',
-      title: 'Setujui estimasi sebelum mulai.',
-      description:
-          'Tinjau rincian biaya, chat teknisi, dan simpan riwayat servis '
-          'serta garansi di satu tempat.',
+      title: 'Pantau sampai selesai',
+      description: 'Lacak teknisi yang sedang menuju rumah, chat langsung, '
+          'dan simpan garansi setiap servis.',
+      preview: _TrackingPreview(),
     ),
   ];
 
@@ -78,188 +76,268 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       unawaited(_complete());
       return;
     }
-    _pageController.nextPage(
+    unawaited(_pageController.nextPage(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
-    );
+    ));
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: SerfixAppBar(
-          title: 'SerFix',
-          subtitle: 'Layanan rumah tangga tepercaya',
-          actions: [
-            TextButton(
-              onPressed: _isCompleting ? null : _complete,
-              child: const Text('Lewati'),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: _pages.length,
-                      onPageChanged: (index) =>
-                          setState(() => _currentPage = index),
-                      itemBuilder: (context, index) {
-                        final page = _pages[index];
-                        return SingleChildScrollView(
-                          padding: const EdgeInsets.all(AppSpacing.x4),
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 184,
-                                height: 184,
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      AppColors.primary,
-                                      AppColors.secondary,
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    AppSpacing.radiusXl,
-                                  ),
-                                ),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Positioned(
-                                      right: AppSpacing.x4,
-                                      top: AppSpacing.x4,
-                                      child: Icon(
-                                        page.icon,
-                                        size: AppSpacing.iconExtraLarge,
-                                        color: AppColors.accent,
-                                      ),
-                                    ),
-                                    Positioned(
-                                      left: AppSpacing.x6,
-                                      bottom: AppSpacing.x6,
-                                      child: Container(
-                                        width: 76,
-                                        height: 76,
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.14,
-                                          ),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(
-                                          page.icon,
-                                          size: AppSpacing.iconExtraLarge,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.x6),
-                              SerfixStatusBadge(
-                                label: page.eyebrow,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              const SizedBox(height: AppSpacing.x3),
-                              Text(
-                                page.title,
-                                textAlign: TextAlign.center,
-                                style:
-                                    Theme.of(context).textTheme.headlineSmall,
-                              ),
-                              const SizedBox(height: AppSpacing.x2),
-                              Text(
-                                page.description,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface
-                                          .withValues(alpha: 0.72),
-                                    ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.x4,
-                      AppSpacing.x2,
-                      AppSpacing.x4,
-                      AppSpacing.x4,
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(_pages.length, (index) {
-                            final selected = index == _currentPage;
-                            return AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.x1,
-                              ),
-                              width: selected ? AppSpacing.x8 : AppSpacing.x2,
-                              height: AppSpacing.x2,
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? AppColors.primary
-                                    : AppColors.neutral300,
-                                borderRadius: BorderRadius.circular(
-                                  AppSpacing.radiusPill,
-                                ),
-                              ),
-                            );
-                          }),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final last = _currentPage == _pages.length - 1;
+    return Scaffold(
+      appBar: SerfixAppBar(
+        title: 'SerFix',
+        leading: const SerfixBrandMark(),
+        actions: [
+          TextButton(
+            onPressed: _isCompleting ? null : _complete,
+            child: const Text('Lewati'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              children: [
+                Expanded(
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: _pages.length,
+                    onPageChanged: (index) =>
+                        setState(() => _currentPage = index),
+                    itemBuilder: (context, index) {
+                      final page = _pages[index];
+                      return SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(AppSpacing.x5,
+                            AppSpacing.x6, AppSpacing.x5, AppSpacing.x4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Langkah ${index + 1} dari ${_pages.length}',
+                              style: theme.textTheme.labelMedium,
+                            ),
+                            const SizedBox(height: AppSpacing.x2),
+                            Text(page.title,
+                                style: theme.textTheme.headlineSmall),
+                            const SizedBox(height: AppSpacing.x2),
+                            Text(
+                              page.description,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: AppSpacing.x8),
+                            Text('Contoh tampilan',
+                                style: theme.textTheme.labelSmall),
+                            const SizedBox(height: AppSpacing.x2),
+                            // Hanya gambaran: tidak bisa diketuk dan tidak
+                            // dibacakan sebagai tombol sungguhan.
+                            ExcludeSemantics(
+                              child: IgnorePointer(child: page.preview),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: AppSpacing.x4),
-                        SerfixPrimaryButton(
-                          label: _currentPage == _pages.length - 1
-                              ? 'Mulai gunakan SerFix'
-                              : 'Lanjut',
-                          icon: _currentPage == _pages.length - 1
-                              ? Icons.arrow_forward_rounded
-                              : Icons.chevron_right_rounded,
-                          isLoading: _isCompleting,
-                          onPressed: _isCompleting ? null : _next,
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.x5,
+                      AppSpacing.x2, AppSpacing.x5, AppSpacing.x4),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(_pages.length, (index) {
+                          final selected = index == _currentPage;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            margin: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.x1),
+                            width: selected ? AppSpacing.x6 : AppSpacing.x2,
+                            height: AppSpacing.x2,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.outlineVariant,
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusPill),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: AppSpacing.x4),
+                      SerfixPrimaryButton(
+                        label: last ? 'Mulai pakai SerFix' : 'Lanjut',
+                        isLoading: _isCompleting,
+                        onPressed: _isCompleting ? null : _next,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _OnboardingPageData {
   const _OnboardingPageData({
-    required this.icon,
-    required this.eyebrow,
     required this.title,
     required this.description,
+    required this.preview,
   });
 
-  final IconData icon;
-  final String eyebrow;
   final String title;
   final String description;
+  final Widget preview;
+}
+
+/// Potongan pemilihan jam seperti di form pemesanan.
+class _SlotPreview extends StatelessWidget {
+  const _SlotPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget chip(String time, String note, {bool selected = false}) =>
+        ChoiceChip(
+          label: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(time),
+              Text(note, style: theme.textTheme.labelSmall),
+            ],
+          ),
+          selected: selected,
+          onSelected: note == 'Penuh' ? null : (_) {},
+        );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Servis AC · mulai Rp 150.000',
+                style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.x3),
+            Wrap(
+              spacing: AppSpacing.x2,
+              runSpacing: AppSpacing.x2,
+              children: [
+                chip('08.00', 'Penuh'),
+                chip('09.00', '2 teknisi', selected: true),
+                chip('10.00', '1 teknisi'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Potongan kartu pesanan yang menunggu persetujuan biaya.
+class _ApprovalPreview extends StatelessWidget {
+  const _ApprovalPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _StatusLine(
+                tone: OrderTone.attention, label: 'Perlu Persetujuan Biaya'),
+            const SizedBox(height: AppSpacing.x2),
+            Text('Servis AC · AC Kamar', style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.x1),
+            Text('Ganti kapasitor dan isi freon. Estimasi Rp 350.000.',
+                style: theme.textTheme.bodyMedium),
+            const SizedBox(height: AppSpacing.x3),
+            FilledButton(
+              onPressed: () {},
+              child: const Text('Setujui Rp 350.000'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Potongan status teknisi yang sedang menuju lokasi.
+class _TrackingPreview extends StatelessWidget {
+  const _TrackingPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _StatusLine(
+                tone: OrderTone.active, label: 'Dalam Perjalanan'),
+            const SizedBox(height: AppSpacing.x2),
+            Text('Servis AC · AC Kamar', style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.x1),
+            Text('Teknisi sedang menuju lokasi, perkiraan tiba 12 menit lagi.',
+                style: theme.textTheme.bodyMedium),
+            const SizedBox(height: AppSpacing.x3),
+            Row(
+              children: [
+                FilledButton(
+                  onPressed: () {},
+                  child: const Text('Lacak teknisi'),
+                ),
+                const SizedBox(width: AppSpacing.x2),
+                OutlinedButton(
+                  onPressed: () {},
+                  child: const Text('Chat'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({required this.tone, required this.label});
+
+  final OrderTone tone;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = orderToneColor(tone, theme.brightness);
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: AppSpacing.x2),
+        Text(label, style: theme.textTheme.labelMedium?.copyWith(color: color)),
+      ],
+    );
+  }
 }

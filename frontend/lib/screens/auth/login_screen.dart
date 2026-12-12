@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -23,6 +25,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _otpController = TextEditingController();
   bool _obscurePassword = true;
 
+  /// Kolom kode authenticator hanya untuk akun dengan 2FA. Disembunyikan
+  /// sampai pengguna memintanya atau server menolak karena kode kosong.
+  bool _showOtp = false;
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -42,6 +48,11 @@ class _LoginScreenState extends State<LoginScreen> {
     );
 
     if (!success && mounted) {
+      // Server membalas "Kode authenticator tidak valid." untuk akun 2FA
+      // yang login tanpa kode: tampilkan kolomnya.
+      if ((auth.errorMessage ?? '').toLowerCase().contains('authenticator')) {
+        setState(() => _showOtp = true);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(auth.errorMessage ?? 'Login gagal.'),
@@ -212,11 +223,12 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: SerfixAppBar(
         title: 'SerFix',
-        subtitle: 'Servis rumah tepercaya',
+        leading: const SerfixBrandMark(),
         actions: [
           // Disembunyikan pada build produksi (alamat server dikunci).
           if (context.read<SettingsProvider>().canEditApiBaseUrl)
@@ -237,9 +249,9 @@ class _LoginScreenState extends State<LoginScreen> {
             constraints: const BoxConstraints(maxWidth: 460),
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.x4,
-                AppSpacing.x4,
-                AppSpacing.x4,
+                AppSpacing.x5,
+                AppSpacing.x6,
+                AppSpacing.x5,
                 AppSpacing.x8,
               ),
               child: Form(
@@ -247,198 +259,128 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.x6),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [AppColors.primary, AppColors.secondary],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius:
-                            BorderRadius.circular(AppSpacing.radiusXl),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusLg,
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.ac_unit_outlined,
-                              size: AppSpacing.iconExtraLarge,
-                              color: AppColors.accent,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.x4),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'COOL HOME, CARE YOU CAN TRUST',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelMedium
-                                      ?.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.86,
-                                        ),
-                                        letterSpacing: 0.45,
-                                      ),
-                                ),
-                                const SizedBox(height: AppSpacing.x1),
-                                Text(
-                                  'Rumah kembali nyaman.',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium
-                                      ?.copyWith(color: Colors.white),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.x6),
-                    Text(
-                      'Servis rumah,',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    Text(
-                      'terpercaya dan transparan.',
-                      style:
-                          Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                color: AppColors.primary,
-                              ),
-                    ),
+                    Text('Masuk ke akun Anda',
+                        style: theme.textTheme.headlineSmall),
                     const SizedBox(height: AppSpacing.x2),
                     Text(
-                      'Pesan servis AC dan elektronik, pantau prosesnya, '
-                      'dan ketahui biaya sebelum teknisi mulai bekerja.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.neutral600,
-                          ),
+                      'Pesan teknisi, setujui biaya sebelum dikerjakan, dan '
+                      'pantau servis AC dan elektronik di rumah.',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: AppSpacing.x6),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.x4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              'Masuk ke akun',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: AppSpacing.x4),
-                            TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Alamat email',
-                                hintText: 'nama@email.com',
-                                prefixIcon: Icon(Icons.alternate_email_rounded),
-                              ),
-                              validator: (value) {
-                                if (value == null || value.trim().isEmpty) {
-                                  return 'Email wajib diisi';
-                                }
-                                if (!value.contains('@')) {
-                                  return 'Format email tidak valid';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: AppSpacing.x3),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.done,
-                              onFieldSubmitted: (_) =>
-                                  auth.isLoading ? null : _login(),
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                prefixIcon:
-                                    const Icon(Icons.lock_outline_rounded),
-                                suffixIcon: IconButton(
-                                  tooltip: _obscurePassword
-                                      ? 'Tampilkan password'
-                                      : 'Sembunyikan password',
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                  ),
-                                  onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                ),
-                              ),
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Password wajib diisi';
-                                }
-                                if (value.length < 6) {
-                                  return 'Password minimal 6 karakter';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: AppSpacing.x3),
-                            TextFormField(
-                              controller: _otpController,
-                              keyboardType: TextInputType.number,
-                              textInputAction: TextInputAction.done,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'Kode authenticator (jika 2FA aktif)',
-                                prefixIcon: Icon(Icons.pin_outlined),
-                              ),
-                            ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                onPressed: _forgotPassword,
-                                child: const Text('Lupa password?'),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.x2),
-                            SerfixPrimaryButton(
-                              label: 'Masuk',
-                              icon: Icons.arrow_forward_rounded,
-                              isLoading: auth.isLoading,
-                              onPressed: auth.isLoading ? null : _login,
-                            ),
-                            const SizedBox(height: AppSpacing.x2),
-                            OutlinedButton(
-                              onPressed: auth.isLoading
-                                  ? null
-                                  : () => context
-                                      .read<AuthProvider>()
-                                      .startGuestSession(),
-                              child: const Text('Lanjutkan sebagai tamu'),
-                            ),
-                          ],
+                    TextFormField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat email',
+                        hintText: 'nama@email.com',
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Email wajib diisi';
+                        }
+                        if (!value.contains('@')) {
+                          return 'Format email tidak valid';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.x3),
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: _showOtp
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                      autofillHints: const [AutofillHints.password],
+                      onFieldSubmitted: (_) {
+                        if (!_showOtp && !auth.isLoading) unawaited(_login());
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Tampilkan password'
+                              : 'Sembunyikan password',
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
                         ),
                       ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Password wajib diisi';
+                        }
+                        if (value.length < 6) {
+                          return 'Password minimal 6 karakter';
+                        }
+                        return null;
+                      },
                     ),
+                    if (_showOtp) ...[
+                      const SizedBox(height: AppSpacing.x3),
+                      TextFormField(
+                        controller: _otpController,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        onFieldSubmitted: (_) {
+                          if (!auth.isLoading) unawaited(_login());
+                        },
+                        decoration: const InputDecoration(
+                          labelText: 'Kode authenticator',
+                          helperText: 'Akun ini memakai verifikasi dua '
+                              'langkah. Buka aplikasi authenticator Anda.',
+                          helperMaxLines: 2,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.x1),
+                    Row(
+                      children: [
+                        if (!_showOtp)
+                          TextButton(
+                            onPressed: () => setState(() => _showOtp = true),
+                            child: const Text('Pakai kode authenticator'),
+                          ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: _forgotPassword,
+                          child: const Text('Lupa password?'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.x3),
+                    SerfixPrimaryButton(
+                      label: 'Masuk',
+                      isLoading: auth.isLoading,
+                      onPressed: auth.isLoading ? null : _login,
+                    ),
+                    const SizedBox(height: AppSpacing.x2),
+                    TextButton(
+                      onPressed: auth.isLoading
+                          ? null
+                          : () =>
+                              context.read<AuthProvider>().startGuestSession(),
+                      child: const Text('Lanjutkan sebagai tamu'),
+                    ),
+                    const SizedBox(height: AppSpacing.x6),
+                    const Divider(),
                     const SizedBox(height: AppSpacing.x3),
                     Wrap(
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          'Belum punya akun?',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
+                        Text('Belum punya akun?',
+                            style: theme.textTheme.bodyMedium),
                         TextButton(
                           onPressed: () {
                             Navigator.of(context).push(

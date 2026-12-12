@@ -362,18 +362,7 @@ class SettingsScreen extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.x4),
               child: Row(
                 children: [
-                  Container(
-                    width: AppSpacing.appLogoSize,
-                    height: AppSpacing.appLogoSize,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                    ),
-                    child: const Icon(
-                      Icons.person_outline,
-                      color: AppColors.primary,
-                    ),
-                  ),
+                  SerfixAvatar(name: user?.name ?? ''),
                   const SizedBox(width: AppSpacing.x3),
                   Expanded(
                     child: Column(
@@ -383,17 +372,15 @@ class SettingsScreen extends StatelessWidget {
                           user?.name ?? 'Pengguna SerFix',
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
-                        const SizedBox(height: AppSpacing.x1),
-                        Text(
-                          '${user?.email ?? ''} · ${user?.role ?? ''}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                        if ((user?.email ?? '').isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.x1),
+                          Text(
+                            user!.email,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ],
                     ),
-                  ),
-                  Icon(
-                    Icons.verified_user_outlined,
-                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),
