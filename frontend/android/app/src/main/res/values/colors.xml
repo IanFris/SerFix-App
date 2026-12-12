@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sama dengan AppColors.primary; warna aksen ikon notifikasi push. -->
+    <color name="serfix_primary">#3477C2</color>
+</resources>

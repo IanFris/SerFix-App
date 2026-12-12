@@ -101,6 +101,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     with WidgetsBindingObserver {
   _MainTab _tab = _MainTab.home;
   StreamSubscription<List<Map<String, dynamic>>>? _incomingSubscription;
+  StreamSubscription<Map<String, dynamic>>? _openedPushSubscription;
   late final SerfixProvider _serfix;
 
   @override
@@ -110,9 +111,16 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     WidgetsBinding.instance.addObserver(this);
     _incomingSubscription =
         _serfix.incomingNotifications.listen(_showIncomingNotifications);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Notifikasi push diketuk saat aplikasi di latar belakang.
+    _openedPushSubscription =
+        _serfix.openedPushNotifications.listen(_openNotificationTarget);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final user = context.read<AuthProvider>().currentUser;
-      if (user != null) _serfix.load(user);
+      if (user == null) return;
+      await _serfix.load(user);
+      // Aplikasi dibuka dari kondisi tertutup lewat notifikasi push.
+      final initial = await _serfix.takeInitialPushNotification();
+      if (initial != null && mounted) _openNotificationTarget(initial);
     });
   }
 
@@ -136,6 +144,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _incomingSubscription?.cancel();
+    _openedPushSubscription?.cancel();
     _serfix.stopRealtime();
     super.dispose();
   }
@@ -2989,7 +2998,7 @@ class _RequestCard extends StatelessWidget {
                             TileLayer(
                               urlTemplate:
                                   'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                              userAgentPackageName: 'com.autolog.app.autolog',
+                              userAgentPackageName: 'id.serfix.app',
                             ),
                             MarkerLayer(markers: [
                               Marker(

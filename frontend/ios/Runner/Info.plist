@@ -49,6 +49,12 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>SerFix memakai lokasi Anda untuk mengisi alamat servis, menampilkan posisi teknisi, dan mencatat absensi teknisi.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>SerFix memakai kamera untuk memotret perangkat yang diservis dan bukti pekerjaan.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SerFix memakai galeri foto untuk melampirkan foto perangkat atau bukti pembayaran.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

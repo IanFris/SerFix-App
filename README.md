@@ -82,6 +82,24 @@ Atur environment variable PHP/Apache (`SetEnv`) atau file `api/config/.env` (con
 - `SERFIX_PAYMENT_WEBHOOK_SECRET`: callback generik `{"gateway_reference","status"}` wajib membawa header `X-SerFix-Signature` = HMAC-SHA256 raw body.
 - `SERFIX_FCM_SERVICE_ACCOUNT`: path file JSON service account Firebase untuk push notification (FCM HTTP v1). Simpan di luar folder web. Tanpa variabel ini notifikasi tetap tersimpan dan tampil di aplikasi melalui sinkronisasi berkala, hanya push ke perangkat yang nonaktif. (API legacy `SERFIX_FCM_SERVER_KEY` sudah dimatikan Google dan tidak dipakai lagi.)
 
+### Notifikasi push (Firebase Cloud Messaging)
+
+Aplikasi mendaftarkan perangkat ke server secara otomatis setelah login (Android dan iOS). Tanpa konfigurasi Firebase, aplikasi tetap berjalan normal dan pembaruan tampil di dalam aplikasi lewat sinkronisasi; hanya push yang nonaktif. Pengguna dapat mematikan push di **Pengaturan → Notifikasi push**.
+
+1. Buat project di [Firebase Console](https://console.firebase.google.com/). Aplikasi Android dan iOS didaftarkan dengan ID `id.serfix.app` (Android `applicationId` dan iOS bundle ID). Jika ID ini diganti, ulangi langkah 2.
+2. Dari folder `frontend`, jalankan:
+
+   ```powershell
+   dart pub global activate flutterfire_cli
+   flutterfire configure --platforms=android,ios
+   ```
+
+   Perintah ini menimpa `lib/firebase_options.dart` (saat ini placeholder) dan menambahkan `android/app/google-services.json`. Tidak ada kode lain yang perlu diubah.
+3. Backend: di Firebase Console → Project settings → Service accounts, buat private key lalu isi path file JSON-nya ke `SERFIX_FCM_SERVICE_ACCOUNT` (lihat di atas).
+4. iOS saja: di Xcode, tambahkan capability **Push Notifications** dan **Background Modes → Remote notifications** pada target Runner, lalu unggah APNs Authentication Key (.p8) di Firebase Console → Project settings → Cloud Messaging.
+
+Push memakai channel Android `serfix_updates` ("Pembaruan servis"). Saat aplikasi terbuka, push tidak ditampilkan sistem; aplikasi langsung menyinkronkan data dan menampilkan pemberitahuan in-app. Mengetuk notifikasi membuka tab yang sesuai (pesanan, pesan, atau garansi).
+
 Arahkan URL notifikasi Midtrans/Xendit ke `https://<host>/serfix/api/payments/callback.php`. Callback yang tidak dapat diverifikasi selalu ditolak (HTTP 401); untuk uji lokal tanpa secret, set `SERFIX_ALLOW_UNSIGNED_CALLBACKS=true` (diabaikan pada mode production).
 
 Build aplikasi untuk server produksi dengan HTTPS:
@@ -89,5 +107,28 @@ Build aplikasi untuk server produksi dengan HTTPS:
 ```powershell
 flutter build apk --dart-define=SERFIX_API_URL=https://api.contoh.com/serfix/api
 ```
+
+### Menandatangani build release Android
+
+ID aplikasi adalah `id.serfix.app`. Play Store hanya menerima build yang ditandatangani dengan upload key milik Anda sendiri. Buat sekali saja, dari folder `frontend/android` (`keytool` tersedia di folder `jbr\bin` Android Studio):
+
+```powershell
+keytool -genkeypair -v -keystore upload-keystore.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+Lalu buat `frontend/android/key.properties`:
+
+```properties
+storePassword=<password keystore>
+keyPassword=<password key>
+keyAlias=upload
+storeFile=../upload-keystore.jks
+```
+
+`storeFile` relatif terhadap folder `android/app`. File `key.properties` dan `*.jks` diabaikan git: **jangan pernah meng-commit atau membagikannya**, dan simpan cadangan keystore beserta password-nya di tempat aman. Kehilangan upload key berarti harus meminta reset ke Google (bila memakai Play App Signing). Selama `key.properties` belum ada, build release ditandatangani dengan debug key: bisa dipasang untuk uji, tetapi ditolak Play Store.
+
+Build release yang memakai `SERFIX_API_URL` **mengunci alamat server**: menu Base URL di halaman login dan Pengaturan disembunyikan, agar aplikasi tidak dapat diarahkan ke server palsu. Build debug, atau build release tanpa `SERFIX_API_URL` (misalnya uji di HP lewat IP LAN), tetap dapat mengubahnya. Untuk build staging yang perlu bisa diubah, tambahkan `--dart-define=SERFIX_ALLOW_CUSTOM_API=true`.
+
+Token sesi login disimpan di penyimpanan aman perangkat (Android Keystore / iOS & macOS Keychain) melalui `flutter_secure_storage`, bukan di SharedPreferences. Build Linux memerlukan paket `libsecret-1-dev`.
 
 Aktifkan HTTPS pada server produksi, batasi akses folder `backups/`, dan ganti seluruh secret bawaan sebelum deployment.

@@ -4,8 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/api_constants.dart';
 
 class SettingsProvider extends ChangeNotifier {
-  static const _themeModeKey = 'autolog_theme_mode';
-  static const _apiBaseUrlKey = 'autolog_api_base_url';
+  static const _themeModeKey = 'serfix_theme_mode';
+  static const _apiBaseUrlKey = 'serfix_api_base_url';
   static const _onboardingSeenKey = 'serfix_onboarding_seen';
 
   ThemeMode _themeMode = ThemeMode.system;
@@ -17,6 +17,7 @@ class SettingsProvider extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
   bool get hasSeenOnboarding => _hasSeenOnboarding;
   String get apiBaseUrl => ApiConstants.baseUrl;
+  bool get canEditApiBaseUrl => ApiConstants.allowCustomBaseUrl;
   String? get errorMessage => _errorMessage;
 
   SettingsProvider() {
@@ -83,6 +84,11 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   Future<bool> setApiBaseUrl(String value) async {
+    if (!canEditApiBaseUrl) {
+      _errorMessage = 'Alamat server dikunci pada versi aplikasi ini.';
+      notifyListeners();
+      return false;
+    }
     final normalized = value.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(normalized);
     if (uri == null ||

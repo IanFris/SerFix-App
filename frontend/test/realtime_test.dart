@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:serfix/models/user.dart';
 import 'package:serfix/providers/serfix_provider.dart';
+import 'package:serfix/services/push_service.dart';
+import 'package:serfix/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Server palsu untuk menguji sinkronisasi real-time tanpa backend PHP.
@@ -81,12 +85,15 @@ class _FakeServer {
 void main() {
   late _FakeServer server;
   late SerfixProvider provider;
-  final user = User(
-      id: 3, name: 'Pelanggan', email: 'p@contoh.id', token: 'a' * 64);
+  final user =
+      User(id: 3, name: 'Pelanggan', email: 'p@contoh.id', token: 'a' * 64);
 
   setUp(() {
+    SessionService.resetCache();
+    FlutterSecureStorage.setMockInitialValues(
+        {'serfix_auth_token': user.token!});
     SharedPreferences.setMockInitialValues({
-      'autolog_current_user': jsonEncode(user.toJson()),
+      'serfix_current_user': jsonEncode(user.toJson()..remove('token')),
     });
     server = _FakeServer();
     provider = SerfixProvider(pollInterval: const Duration(hours: 1));
@@ -167,4 +174,205 @@ void main() {
       expect(provider.unreadCount, 0);
     });
   });
+
+  group('push notification', () {
+    late _FakePush push;
+    late SerfixProvider pushProvider;
+
+    setUp(() {
+      push = _FakePush();
+      pushProvider = SerfixProvider(
+        pollInterval: const Duration(hours: 1),
+        push: push,
+      );
+    });
+
+    tearDown(() {
+      pushProvider.dispose();
+      push.close();
+    });
+
+    // Pendaftaran push berjalan di latar belakang setelah load().
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 20));
+
+    List<Map<String, dynamic>> pushPosts(String action) =>
+        server.posts.where((p) => p['action'] == action).toList();
+
+    test('login registers the device token with the server', () async {
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+
+        expect(pushPosts('register_push'), [
+          {'action': 'register_push', 'token': 'fcm-1', 'platform': 'android'},
+        ]);
+        expect(pushProvider.pushStatus, PushStatus.active);
+        expect(await SessionService.getPushToken(), 'fcm-1');
+      });
+    });
+
+    test('a refreshed token replaces the previous one on the server', () async {
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+
+        push.refresh.add('fcm-2');
+        await settle();
+
+        expect(pushPosts('register_push').last, {
+          'action': 'register_push',
+          'token': 'fcm-2',
+          'platform': 'android',
+          'previous_token': 'fcm-1',
+        });
+      });
+    });
+
+    test('a push received in the foreground syncs and shows it in-app',
+        () async {
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+        final incoming = <List<Map<String, dynamic>>>[];
+        final sub = pushProvider.incomingNotifications.listen(incoming.add);
+        addTearDown(sub.cancel);
+
+        server.addNotification(9, 'Estimasi siap', type: 'estimate');
+        push.foreground.add({'notification_id': '9', 'type': 'estimate'});
+        await settle();
+
+        expect(incoming.single.single['title'], 'Estimasi siap');
+      });
+    });
+
+    test('a tapped push is forwarded for navigation', () async {
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+        final opened = <Map<String, dynamic>>[];
+        final sub = pushProvider.openedPushNotifications.listen(opened.add);
+        addTearDown(sub.cancel);
+
+        push.opened.add({
+          'notification_id': '5',
+          'type': 'message',
+          'service_request_id': '',
+        });
+        await settle();
+
+        expect(opened, [
+          {'id': '5', 'type': 'message', 'service_request_id': null},
+        ]);
+      });
+    });
+
+    test('the push that launched the app is returned once', () async {
+      push.initial = {
+        'notification_id': '3',
+        'type': 'payment',
+        'service_request_id': '7',
+      };
+      await withServer(() async {
+        await pushProvider.load(user);
+        expect(await pushProvider.takeInitialPushNotification(),
+            {'id': '3', 'type': 'payment', 'service_request_id': '7'});
+        expect(await pushProvider.takeInitialPushNotification(), isNull);
+      });
+    });
+
+    test('denied permission registers nothing', () async {
+      push.token = null;
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+
+        expect(pushPosts('register_push'), isEmpty);
+        expect(pushProvider.pushStatus, PushStatus.permissionDenied);
+      });
+    });
+
+    test('turning push off unregisters and is remembered at next login',
+        () async {
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+
+        await pushProvider.setPushEnabled(false);
+        expect(pushPosts('unregister_push'), [
+          {'action': 'unregister_push', 'token': 'fcm-1'},
+        ]);
+        expect(pushProvider.pushStatus, PushStatus.disabled);
+
+        server.posts.clear();
+        await pushProvider.load(user);
+        await settle();
+        push.refresh.add('fcm-2');
+        await settle();
+        expect(pushPosts('register_push'), isEmpty);
+        expect(pushProvider.pushStatus, PushStatus.disabled);
+      });
+    });
+
+    test('without Firebase configured the app runs with push unavailable',
+        () async {
+      push.available = false;
+      await withServer(() async {
+        await pushProvider.load(user);
+        await settle();
+
+        expect(push.permissionRequests, 0);
+        expect(pushPosts('register_push'), isEmpty);
+        expect(pushProvider.pushStatus, PushStatus.notConfigured);
+      });
+    });
+  });
+}
+
+/// Pengganti Firebase Messaging untuk pengujian.
+class _FakePush implements PushMessaging {
+  bool available = true;
+  String? token = 'fcm-1';
+  int permissionRequests = 0;
+  Map<String, dynamic>? initial;
+  final refresh = StreamController<String>.broadcast();
+  final foreground = StreamController<Map<String, dynamic>>.broadcast();
+  final opened = StreamController<Map<String, dynamic>>.broadcast();
+
+  void close() {
+    refresh.close();
+    foreground.close();
+    opened.close();
+  }
+
+  @override
+  bool get isSupportedPlatform => true;
+
+  @override
+  bool get isAvailable => available;
+
+  @override
+  String get platformName => 'android';
+
+  @override
+  Future<String?> requestPermissionAndGetToken() async {
+    permissionRequests++;
+    return token;
+  }
+
+  @override
+  Stream<String> get onTokenRefresh => refresh.stream;
+
+  @override
+  Stream<Map<String, dynamic>> get onForegroundMessage => foreground.stream;
+
+  @override
+  Stream<Map<String, dynamic>> get onMessageOpened => opened.stream;
+
+  @override
+  Future<Map<String, dynamic>?> takeInitialMessage() async {
+    final message = initial;
+    initial = null;
+    return message;
+  }
 }

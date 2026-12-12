@@ -30,8 +30,9 @@ class ApiService {
       throw const ApiException(
           'Server tidak merespons. Periksa koneksi lalu coba lagi.', 408);
     } on http.ClientException {
-      throw const ApiException(
-          'Tidak dapat terhubung ke server. Periksa koneksi atau Base URL.');
+      throw ApiException(ApiConstants.allowCustomBaseUrl
+          ? 'Tidak dapat terhubung ke server. Periksa koneksi atau Base URL.'
+          : 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
     }
   }
 

@@ -340,6 +340,8 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
   }
 
   Future<void> _submitReferralCode() async {
+    // Diambil sebelum dialog agar context tidak dipakai setelah await.
+    final serfix = context.read<SerfixProvider>();
     final controller = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -365,7 +367,7 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
     );
     if (ok == true && controller.text.trim().isNotEmpty) {
       try {
-        await context.read<SerfixProvider>().useReferral(controller.text.trim());
+        await serfix.useReferral(controller.text.trim());
         if (mounted) {
           _showSnack(context, 'Kode referral dicatat. Bonus aktif setelah pembayaran pertama.');
           await _load();
@@ -767,6 +769,8 @@ class _AdminVouchersPageState extends State<AdminVouchersPage> {
   }
 
   Future<void> _createVoucher() async {
+    // Diambil sebelum dialog agar context tidak dipakai setelah await.
+    final serfix = context.read<SerfixProvider>();
     final code = TextEditingController();
     final name = TextEditingController();
     final value = TextEditingController(text: '25000');
@@ -831,7 +835,7 @@ class _AdminVouchersPageState extends State<AdminVouchersPage> {
     );
     if (ok == true) {
       try {
-        await context.read<SerfixProvider>().saveVoucher({
+        await serfix.saveVoucher({
           'code': code.text.trim(),
           'name': name.text.trim(),
           'discount_type': type,

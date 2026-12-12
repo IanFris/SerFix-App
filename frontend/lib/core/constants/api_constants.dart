@@ -7,10 +7,24 @@ class ApiConstants {
   // - HP Fisik Android: ganti ke IP Wi-Fi lokal server
   // - Build produksi: flutter build apk --dart-define=SERFIX_API_URL=https://api.contoh.com/serfix/api
   static const String _buildBaseUrl = String.fromEnvironment('SERFIX_API_URL');
+  static const bool _forceAllowCustom =
+      bool.fromEnvironment('SERFIX_ALLOW_CUSTOM_API');
   static String _customBaseUrl = '';
 
+  /// Apakah pengguna boleh mengganti alamat server dari aplikasi.
+  ///
+  /// Build release yang dibuat dengan `SERFIX_API_URL` (build produksi)
+  /// mengunci alamat server, agar aplikasi tidak bisa diarahkan ke server
+  /// palsu yang menangkap email dan password. Build debug/profile, atau
+  /// release tanpa `SERFIX_API_URL` (uji di HP lewat IP LAN), tetap bisa
+  /// mengubahnya. `--dart-define=SERFIX_ALLOW_CUSTOM_API=true` membuka kunci
+  /// secara eksplisit, misalnya untuk build staging.
+  static bool get allowCustomBaseUrl =>
+      _forceAllowCustom || !kReleaseMode || _buildBaseUrl.trim().isEmpty;
+
   static String get baseUrl {
-    if (_customBaseUrl.isNotEmpty) return _customBaseUrl;
+    // URL kustom yang tersimpan dari versi sebelumnya diabaikan bila terkunci.
+    if (allowCustomBaseUrl && _customBaseUrl.isNotEmpty) return _customBaseUrl;
     if (_buildBaseUrl.isNotEmpty) {
       return _buildBaseUrl.trim().replaceAll(RegExp(r'/$'), '');
     }

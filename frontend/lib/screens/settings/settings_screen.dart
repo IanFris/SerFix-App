@@ -90,51 +90,6 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _registerPushDevice(BuildContext context) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Daftarkan perangkat push'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'Push/FCM token',
-            hintText: 'Tempel token perangkat',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Daftar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (result == null || result.trim().isEmpty || !context.mounted) return;
-    try {
-      await context
-          .read<SerfixProvider>()
-          .registerPushDevice(result.trim(), Theme.of(context).platform.name);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Perangkat push berhasil didaftarkan.')),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
-      }
-    }
-  }
-
   Future<void> _editProfile(BuildContext context) async {
     final provider = context.read<SerfixProvider>();
     final profile = await provider.getProfile();
@@ -483,55 +438,12 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                FutureBuilder<String?>(
-                  future: SessionService.getPushToken(),
-                  builder: (_, snapshot) {
-                    final token = snapshot.data ?? '';
-                    final registered = token.isNotEmpty;
-                    return Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.notifications_active_outlined),
-                          title: const Text('Daftarkan perangkat push'),
-                          subtitle: Text(registered
-                              ? 'Token terdaftar (${token.length > 16 ? '${token.substring(0, 16)}...' : token})'
-                              : 'Tambahkan token FCM/APNs dari provider push.'),
-                          onTap: () => _registerPushDevice(context),
-                        ),
-                        if (registered) ...[
-                          const Divider(height: 1),
-                          ListTile(
-                            leading: const Icon(Icons.notifications_off_outlined),
-                            title: const Text('Hapus registrasi push perangkat'),
-                            subtitle: const Text(
-                                'Hentikan pengiriman notifikasi push ke perangkat ini'),
-                            onTap: () async {
-                              try {
-                                await context
-                                    .read<SerfixProvider>()
-                                    .unregisterPushDevice();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content: Text(
-                                            'Registrasi push perangkat dihapus.')),
-                                  );
-                                }
-                              } catch (error) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(error.toString())),
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-                const Divider(height: 1),
+                // Push hanya berlaku untuk akun; tamu tidak punya perangkat
+                // terdaftar di server.
+                if (user != null && !user.isGuest) ...[
+                  const _PushSettingTile(),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   leading: const Icon(Icons.sync),
                   title: const Text('Sinkronkan data offline'),
@@ -577,9 +489,9 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: Icon(Icons.delete_forever_outlined,
+                    leading: const Icon(Icons.delete_forever_outlined,
                         color: AppColors.error),
-                    title: Text('Hapus / nonaktifkan akun',
+                    title: const Text('Hapus / nonaktifkan akun',
                         style: TextStyle(color: AppColors.error)),
                     subtitle: const Text('Hapus data pribadi dan tutup sesi'),
                     onTap: () => _deleteAccount(context),
@@ -588,26 +500,29 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.x6),
-          Text('Server', style: Theme.of(context).textTheme.titleMedium),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.link),
-                  title: const Text('Base URL API'),
-                  subtitle: Text(settings.apiBaseUrl),
-                  onTap: () => _editApiUrl(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.restart_alt),
-                  title: const Text('Kembalikan URL bawaan'),
-                  onTap: () => _resetApiBaseUrl(context),
-                ),
-              ],
+          // Disembunyikan pada build produksi (alamat server dikunci).
+          if (settings.canEditApiBaseUrl) ...[
+            const SizedBox(height: AppSpacing.x6),
+            Text('Server', style: Theme.of(context).textTheme.titleMedium),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.link),
+                    title: const Text('Base URL API'),
+                    subtitle: Text(settings.apiBaseUrl),
+                    onTap: () => _editApiUrl(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt),
+                    title: const Text('Kembalikan URL bawaan'),
+                    onTap: () => _resetApiBaseUrl(context),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 18),
           OutlinedButton.icon(
             onPressed: () => _logout(context),
@@ -616,6 +531,68 @@ class SettingsScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Sakelar notifikasi push beserta status pendaftaran perangkat.
+class _PushSettingTile extends StatefulWidget {
+  const _PushSettingTile();
+
+  @override
+  State<_PushSettingTile> createState() => _PushSettingTileState();
+}
+
+class _PushSettingTileState extends State<_PushSettingTile> {
+  bool _busy = false;
+
+  static String _statusText(PushStatus status) => switch (status) {
+        PushStatus.checking => 'Mendaftarkan perangkat...',
+        PushStatus.active =>
+          'Aktif. Status pesanan, estimasi, pembayaran, dan pesan dikirim ke perangkat ini.',
+        PushStatus.disabled =>
+          'Nonaktif. Pembaruan tetap tampil saat aplikasi dibuka.',
+        PushStatus.permissionDenied =>
+          'Izin notifikasi ditolak. Izinkan SerFix di pengaturan notifikasi perangkat.',
+        PushStatus.notConfigured =>
+          'Belum tersedia pada versi aplikasi ini. Pembaruan tetap tampil saat aplikasi dibuka.',
+        PushStatus.unsupported =>
+          'Tidak tersedia di platform ini. Pembaruan tampil saat aplikasi dibuka.',
+        PushStatus.error =>
+          'Perangkat gagal didaftarkan. Matikan lalu nyalakan lagi untuk mencoba ulang.',
+      };
+
+  Future<void> _toggle(bool enabled) async {
+    setState(() => _busy = true);
+    try {
+      await context.read<SerfixProvider>().setPushEnabled(enabled);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengubah notifikasi push: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<SerfixProvider>().pushStatus;
+    final configurable = status != PushStatus.notConfigured &&
+        status != PushStatus.unsupported;
+    final enabled = configurable && status != PushStatus.disabled;
+    return SwitchListTile(
+      secondary: Icon(enabled
+          ? Icons.notifications_active_outlined
+          : Icons.notifications_off_outlined),
+      title: const Text('Notifikasi push'),
+      subtitle: Text(_statusText(status)),
+      value: enabled,
+      onChanged: configurable && !_busy && status != PushStatus.checking
+          ? _toggle
+          : null,
     );
   }
 }

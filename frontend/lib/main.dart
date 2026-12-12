@@ -10,18 +10,21 @@ import 'providers/serfix_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/main_navigation_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
+import 'services/push_service.dart';
+import 'services/storage_migration.dart';
 import 'widgets/serfix_components.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-    ),
-  );
+  // Harus sebelum provider dibuat: provider membaca key yang sudah dipindah.
+  await StorageMigration.run();
 
+  // Tidak pernah gagal: tanpa konfigurasi Firebase, push saja yang nonaktif.
+  await FirebasePushMessaging.initialize();
+
+  // Gaya status bar mengikuti tema aktif: lihat `builder` pada MaterialApp
+  // dan AppBarTheme.systemOverlayStyle.
   runApp(const SerfixApp());
 }
 
@@ -47,6 +50,13 @@ class SerfixApp extends StatelessWidget {
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,
                 themeMode: settings.themeMode,
+                // Halaman tanpa AppBar (login, onboarding, splash) tetap
+                // mendapat ikon status bar yang kontras dengan tema.
+                builder: (context, child) =>
+                    AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: AppTheme.overlayStyle(Theme.of(context).brightness),
+                  child: child ?? const SizedBox.shrink(),
+                ),
                 home: auth.isInitializing || !settings.isInitialized
                     ? Scaffold(
                         body: SafeArea(

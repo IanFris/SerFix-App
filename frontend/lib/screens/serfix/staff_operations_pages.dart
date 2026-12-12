@@ -985,6 +985,8 @@ class _AdminCatalogPageState extends State<AdminCatalogPage> {
   }
 
   Future<void> _editCategory([ServiceCategory? item]) async {
+    // Diambil sebelum dialog agar context tidak dipakai setelah await.
+    final serfix = context.read<SerfixProvider>();
     final name = TextEditingController(text: item?.name ?? '');
     final desc = TextEditingController(text: item?.description ?? '');
     final fee =
@@ -1045,7 +1047,7 @@ class _AdminCatalogPageState extends State<AdminCatalogPage> {
     );
     if (ok == true) {
       try {
-        await context.read<SerfixProvider>().saveServiceCategory(
+        await serfix.saveServiceCategory(
               id: item?.id,
               name: name.text.trim(),
               description: desc.text.trim(),

@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:serfix/core/constants/api_constants.dart';
 import 'package:serfix/models/user.dart';
 import 'package:serfix/providers/auth_provider.dart';
 import 'package:serfix/providers/serfix_provider.dart';
 import 'package:serfix/providers/settings_provider.dart';
+import 'package:serfix/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -41,6 +43,8 @@ void main() {
   });
 
   test('guest session enters the app without an API token', () async {
+    SessionService.resetCache();
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
     final auth = AuthProvider();
     while (auth.isInitializing) {

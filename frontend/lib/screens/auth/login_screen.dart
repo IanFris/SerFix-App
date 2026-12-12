@@ -217,15 +217,17 @@ class _LoginScreenState extends State<LoginScreen> {
         title: 'SerFix',
         subtitle: 'Servis rumah tepercaya',
         actions: [
-          IconButton(
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.tapTarget,
-              minHeight: AppSpacing.tapTarget,
+          // Disembunyikan pada build produksi (alamat server dikunci).
+          if (context.read<SettingsProvider>().canEditApiBaseUrl)
+            IconButton(
+              constraints: const BoxConstraints(
+                minWidth: AppSpacing.tapTarget,
+                minHeight: AppSpacing.tapTarget,
+              ),
+              icon: const Icon(Icons.tune_rounded),
+              tooltip: 'Konfigurasi server',
+              onPressed: _showServerConfigDialog,
             ),
-            icon: const Icon(Icons.tune_rounded),
-            tooltip: 'Konfigurasi server',
-            onPressed: _showServerConfigDialog,
-          ),
         ],
       ),
       body: SafeArea(

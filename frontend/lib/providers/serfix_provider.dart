@@ -5,12 +5,40 @@ import 'package:flutter/foundation.dart';
 import '../models/serfix_models.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/push_service.dart';
 import '../services/session_service.dart';
 
 export '../models/serfix_models.dart';
 
+/// Status notifikasi push di perangkat ini, untuk ditampilkan di Pengaturan.
+enum PushStatus {
+  /// Pendaftaran perangkat sedang diproses.
+  checking,
+
+  /// Perangkat terdaftar dan menerima push.
+  active,
+
+  /// Dimatikan pengguna di Pengaturan.
+  disabled,
+
+  /// Izin notifikasi ditolak di pengaturan sistem.
+  permissionDenied,
+
+  /// Firebase belum dikonfigurasi pada build ini.
+  notConfigured,
+
+  /// Platform tidak mendukung push (mis. Windows, web).
+  unsupported,
+
+  /// Gagal mendaftarkan perangkat ke server.
+  error,
+}
+
 class SerfixProvider extends ChangeNotifier {
-  SerfixProvider({this.pollInterval = const Duration(seconds: 15)});
+  SerfixProvider({
+    this.pollInterval = const Duration(seconds: 15),
+    PushMessaging? push,
+  }) : _push = push ?? FirebasePushMessaging.instance;
 
   /// Interval sinkronisasi saat aplikasi aktif. Saat gagal, jeda bertambah
   /// (backoff) hingga [_maxPollInterval].
@@ -45,6 +73,14 @@ class SerfixProvider extends ChangeNotifier {
   final _incoming = StreamController<List<Map<String, dynamic>>>.broadcast();
   bool _disposed = false;
 
+  // --- Notifikasi push ---
+  final PushMessaging _push;
+  PushStatus _pushStatus = PushStatus.checking;
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<Map<String, dynamic>>? _pushMessageSub;
+  StreamSubscription<Map<String, dynamic>>? _pushOpenedSub;
+  final _openedPush = StreamController<Map<String, dynamic>>.broadcast();
+
   SerfixRole get role => switch (_user?.role) {
         'technician' => SerfixRole.technician,
         'admin' => SerfixRole.admin,
@@ -77,6 +113,13 @@ class SerfixProvider extends ChangeNotifier {
   Stream<List<Map<String, dynamic>>> get incomingNotifications =>
       _incoming.stream;
 
+  PushStatus get pushStatus => _pushStatus;
+
+  /// Notifikasi push yang diketuk pengguna saat aplikasi di latar belakang;
+  /// berisi `id`, `type`, dan `service_request_id` untuk navigasi.
+  Stream<Map<String, dynamic>> get openedPushNotifications =>
+      _openedPush.stream;
+
   static bool isUnread(Map<String, dynamic> item) =>
       item['is_read'] == 0 ||
       item['is_read'] == false ||
@@ -94,7 +137,7 @@ class SerfixProvider extends ChangeNotifier {
     _serverUnreadCount = null;
     await refresh();
     if (!user.isGuest) {
-      unawaited(_refreshPushRegistration());
+      unawaited(_setupPush());
       startRealtime();
     }
   }
@@ -330,12 +373,100 @@ class SerfixProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _refreshPushRegistration() async {
-    final token = await SessionService.getPushToken();
-    if (token == null) return;
+  // ------------------------------------------------------------------
+  // Notifikasi push (FCM). Push hanya pemicu: data tetap diambil lewat
+  // sinkronisasi biasa, sehingga notifikasi in-app dan push selalu sama.
+  // ------------------------------------------------------------------
+
+  Future<void> _setupPush() async {
+    if (!_push.isAvailable) {
+      _pushStatus = _push.isSupportedPlatform
+          ? PushStatus.notConfigured
+          : PushStatus.unsupported;
+      _notify();
+      return;
+    }
+    _listenPush();
+    if (!await SessionService.isPushEnabled()) {
+      _pushStatus = PushStatus.disabled;
+      _notify();
+      return;
+    }
+    await _registerCurrentToken();
+  }
+
+  bool get _hasSession => _user != null && !_user!.isGuest && !_disposed;
+
+  Future<void> _registerCurrentToken() async {
+    _pushStatus = PushStatus.checking;
+    _notify();
     try {
-      await ApiService.registerPushDevice(token, defaultTargetPlatform.name);
-    } catch (_) {}
+      final token = await _push.requestPermissionAndGetToken();
+      if (token == null || token.isEmpty) {
+        _pushStatus = PushStatus.permissionDenied;
+        return;
+      }
+      if (!_hasSession) return;
+      await registerPushDevice(token, _push.platformName);
+      _pushStatus = PushStatus.active;
+    } catch (error) {
+      debugPrint('Push: pendaftaran perangkat gagal: $error');
+      _pushStatus = PushStatus.error;
+    } finally {
+      _notify();
+    }
+  }
+
+  void _listenPush() {
+    _tokenRefreshSub ??= _push.onTokenRefresh.listen((token) async {
+      if (!_hasSession || !await SessionService.isPushEnabled()) return;
+      try {
+        await registerPushDevice(token, _push.platformName);
+        _pushStatus = PushStatus.active;
+      } catch (error) {
+        debugPrint('Push: token baru gagal didaftarkan: $error');
+        _pushStatus = PushStatus.error;
+      }
+      _notify();
+    });
+    // Saat aplikasi terbuka, sistem tidak menampilkan push; sinkronisasi
+    // langsung memunculkan pemberitahuan in-app lewat [incomingNotifications].
+    _pushMessageSub ??= _push.onForegroundMessage.listen((_) {
+      if (_hasSession) unawaited(checkForUpdates());
+    });
+    _pushOpenedSub ??= _push.onMessageOpened.listen((data) {
+      if (!_hasSession) return;
+      unawaited(checkForUpdates());
+      if (!_openedPush.isClosed) _openedPush.add(pushDataToNotification(data));
+    });
+  }
+
+  /// Notifikasi push yang membuka aplikasi dari kondisi tertutup, bila ada.
+  Future<Map<String, dynamic>?> takeInitialPushNotification() async {
+    if (!_push.isAvailable) return null;
+    try {
+      final data = await _push.takeInitialMessage();
+      return data == null || data.isEmpty ? null : pushDataToNotification(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Mengaktifkan/menonaktifkan push dari Pengaturan. Saat dimatikan,
+  /// perangkat dihapus dari server lebih dulu; bila gagal (mis. offline),
+  /// pilihan tidak disimpan dan error diteruskan ke pemanggil.
+  Future<void> setPushEnabled(bool enabled) async {
+    if (enabled) {
+      await SessionService.setPushEnabled(true);
+      if (!_push.isAvailable) return;
+      _listenPush();
+      await _registerCurrentToken();
+      return;
+    }
+    await unregisterPushDevice();
+    await SessionService.setPushEnabled(false);
+    _pushStatus = PushStatus.disabled;
+    _notify();
   }
 
   void _notify() {
@@ -347,6 +478,10 @@ class SerfixProvider extends ChangeNotifier {
     _disposed = true;
     stopRealtime();
     _incoming.close();
+    _tokenRefreshSub?.cancel();
+    _pushMessageSub?.cancel();
+    _pushOpenedSub?.cancel();
+    _openedPush.close();
     super.dispose();
   }
 

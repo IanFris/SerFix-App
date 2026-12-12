@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_colors.dart';
 import 'app_spacing.dart';
@@ -8,6 +9,14 @@ abstract final class AppTheme {
   static const Color primaryTeal = AppColors.primary;
   static const Color primaryDarkTeal = AppColors.secondary;
   static const Color accentIndigo = AppColors.accent;
+
+  /// Gaya status bar & navigation bar yang kontras dengan tema:
+  /// ikon gelap untuk tema terang, ikon terang untuk tema gelap.
+  static SystemUiOverlayStyle overlayStyle(Brightness brightness) =>
+      (brightness == Brightness.light
+              ? SystemUiOverlayStyle.dark
+              : SystemUiOverlayStyle.light)
+          .copyWith(statusBarColor: Colors.transparent);
   static const Color accentAmber = AppColors.warning;
   static const Color alertRed = AppColors.error;
   static const Color successGreen = AppColors.success;
@@ -58,6 +67,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: AppTypography.textTheme(brightness).titleMedium,
+        systemOverlayStyle: overlayStyle(brightness),
       ),
       cardTheme: CardThemeData(
         color: surface,
