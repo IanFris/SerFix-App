@@ -24,7 +24,7 @@ class _RequestListState extends State<RequestList> {
   String _status = '';
   int? _categoryId;
   DateTimeRange? _dateRange;
-  int _visibleCount = _pageSize;
+  Timer? _searchDebounce;
   List<SerfixRequest>? _serverResults;
   bool _loadingServer = false;
   bool _hasMoreServer = false;
@@ -54,6 +54,48 @@ class _RequestListState extends State<RequestList> {
     }
   }
 
+  /// Filter kategori/tanggal selalu dari server. Pencarian teks cukup lokal
+  /// bila semua pengajuan sudah termuat; bila belum, server yang mencari.
+  bool get _needsServer =>
+      _categoryId != null ||
+      _dateRange != null ||
+      (_search.trim().isNotEmpty &&
+          context.read<SerfixProvider>().hasMoreRequests);
+
+  void _applyFilters() {
+    if (_needsServer) {
+      _fetchFiltered();
+    } else {
+      setState(() {
+        _serverResults = null;
+        _hasMoreServer = false;
+      });
+    }
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() => _search = value);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) _applyFilters();
+    });
+  }
+
+  Future<void> _loadMore() async {
+    if (_serverResults != null) return _fetchFiltered(append: true);
+    try {
+      await context.read<SerfixProvider>().loadMoreRequests();
+    } catch (error) {
+      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
   Future<void> _pickDateRange() async {
     final now = DateTime.now();
     final picked = await showDateRangePicker(
@@ -64,18 +106,18 @@ class _RequestListState extends State<RequestList> {
     );
     if (picked != null && mounted) {
       setState(() => _dateRange = picked);
-      await _fetchFiltered();
+      _applyFilters();
     }
   }
 
   void _clearFilters() {
+    _searchDebounce?.cancel();
     setState(() {
       _search = '';
       _status = '';
       _categoryId = null;
       _dateRange = null;
       _serverResults = null;
-      _visibleCount = _pageSize;
       _hasMoreServer = false;
     });
   }
@@ -83,10 +125,13 @@ class _RequestListState extends State<RequestList> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SerfixProvider>();
+    final fromServer = _serverResults != null;
     final source = _serverResults ?? provider.requests;
-    var requests = source.where((request) {
+    final displayed = source.where((request) {
       final query = _search.toLowerCase();
-      final matchesSearch = query.isEmpty ||
+      // Hasil server sudah difilter pencarian (termasuk deskripsi kerusakan).
+      final matchesSearch = fromServer ||
+          query.isEmpty ||
           request.service.toLowerCase().contains(query) ||
           request.device.toLowerCase().contains(query) ||
           request.customerName.toLowerCase().contains(query) ||
@@ -97,12 +142,8 @@ class _RequestListState extends State<RequestList> {
           _categoryId == null || request.categoryId == _categoryId;
       return matchesSearch && matchesStatus && matchesCategory;
     }).toList();
-    final displayed = _serverResults != null
-        ? requests
-        : requests.take(_visibleCount).toList();
-    final canLoadMore = _serverResults != null
-        ? _hasMoreServer
-        : requests.length > _visibleCount;
+    final canLoadMore = fromServer ? _hasMoreServer : provider.hasMoreRequests;
+    final loadingMore = _loadingServer || provider.isLoadingMoreRequests;
     return RefreshIndicator(
       onRefresh: () async {
         if (_serverResults != null) {
@@ -134,7 +175,7 @@ class _RequestListState extends State<RequestList> {
                   : 'Cari layanan atau pelanggan',
               prefixIcon: const Icon(Icons.search),
             ),
-            onChanged: (value) => setState(() => _search = value),
+            onChanged: _onSearchChanged,
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
@@ -162,11 +203,7 @@ class _RequestListState extends State<RequestList> {
               ],
               onChanged: (value) {
                 setState(() => _categoryId = value);
-                if (_dateRange != null || value != null) {
-                  _fetchFiltered();
-                } else {
-                  setState(() => _serverResults = null);
-                }
+                _applyFilters();
               },
             ),
           const SizedBox(height: 10),
@@ -194,7 +231,7 @@ class _RequestListState extends State<RequestList> {
           ),
           if (_loadingServer) const LinearProgressIndicator(),
           const SizedBox(height: 14),
-          if (displayed.isEmpty)
+          if (displayed.isEmpty && !canLoadMore)
             SerfixEmptyState(
               title: source.isEmpty
                   ? 'Belum ada pengajuan'
@@ -221,19 +258,21 @@ class _RequestListState extends State<RequestList> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: RequestCard(request: request, detailed: true),
                 )),
+            if (displayed.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('Belum ada yang cocok di data yang sudah dimuat.',
+                    textAlign: TextAlign.center),
+              ),
             if (canLoadMore)
               Center(
                 child: OutlinedButton.icon(
-                  onPressed: _loadingServer
-                      ? null
-                      : () {
-                          if (_serverResults != null) {
-                            _fetchFiltered(append: true);
-                          } else {
-                            setState(() => _visibleCount += _pageSize);
-                          }
-                        },
-                  icon: const Icon(Icons.expand_more),
+                  onPressed: loadingMore ? null : _loadMore,
+                  icon: loadingMore
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.expand_more),
                   label: const Text('Muat lebih banyak'),
                 ),
               ),

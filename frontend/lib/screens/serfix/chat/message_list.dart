@@ -105,6 +105,23 @@ class MessageList extends StatelessWidget {
               ),
             );
           }),
+        if (provider.hasMoreRequests)
+          Center(
+            child: TextButton.icon(
+              onPressed: provider.isLoadingMoreRequests
+                  ? null
+                  : () => provider.loadMoreRequests().catchError(
+                        (Object error) {
+                          if (context.mounted) {
+                            showSerfixMessage(context, error.toString(),
+                                error: true);
+                          }
+                        },
+                      ),
+              icon: const Icon(Icons.expand_more),
+              label: const Text('Muat percakapan lama'),
+            ),
+          ),
       ],
     );
   }

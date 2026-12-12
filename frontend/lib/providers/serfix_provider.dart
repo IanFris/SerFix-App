@@ -63,6 +63,12 @@ class SerfixProvider extends ChangeNotifier {
   List<ServiceCategory> _categories = [];
 
   List<SerfixRequest> _requests = [];
+  // Pagination pengajuan: refresh memuat ulang sebanyak halaman yang sudah
+  // dibuka, sehingga polling tidak memotong daftar yang sedang dilihat.
+  static const requestPageSize = 30;
+  int _requestPages = 1;
+  bool _hasMoreRequests = false;
+  bool _loadingMoreRequests = false;
 
   List<SerfixTechnician> _technicians = [];
 
@@ -133,6 +139,10 @@ class SerfixProvider extends ChangeNotifier {
 
   List<SerfixRequest> get requests => List.unmodifiable(_requests);
 
+  /// Masih ada pengajuan lebih lama di server yang belum dimuat.
+  bool get hasMoreRequests => _hasMoreRequests;
+  bool get isLoadingMoreRequests => _loadingMoreRequests;
+
   List<SerfixTechnician> get technicians => List.unmodifiable(_technicians);
 
   List<SerfixPart> get parts => List.unmodifiable(_parts);
@@ -177,6 +187,7 @@ class SerfixProvider extends ChangeNotifier {
   Future<void> load(User user) async {
     stopRealtime();
     _user = user;
+    _requestPages = 1;
     _syncVersion = null;
     _latestNotificationId = 0;
     _notificationsPrimed = false;
@@ -192,6 +203,7 @@ class SerfixProvider extends ChangeNotifier {
     if (_user == null || _user!.isGuest) {
       _categories = [];
       _requests = [];
+      _hasMoreRequests = false;
       _technicians = [];
       _parts = [];
       _warranties = [];
@@ -218,7 +230,8 @@ class SerfixProvider extends ChangeNotifier {
       // Semua request dimulai bersamaan. Data yang tidak dipakai peran ini
       // tidak diambil dan nilai sebelumnya dipertahankan.
       final categoriesFuture = ApiService.getServiceCatalog();
-      final requestsFuture = ApiService.getServiceRequests();
+      final requestWindow = _requestPages * requestPageSize;
+      final requestsFuture = _fetchRequestWindow(requestWindow);
       final summaryFuture = ApiService.getDashboardSummary();
       final notificationsFuture = ApiService.getNotifications();
       // Bila endpoint sync belum tersedia, refresh tetap berjalan.
@@ -262,6 +275,7 @@ class SerfixProvider extends ChangeNotifier {
       // Terapkan sekaligus agar UI tidak menampilkan data setengah diperbarui.
       _categories = await categoriesFuture;
       _requests = await requestsFuture;
+      _hasMoreRequests = _requests.length >= requestWindow;
       _summary = await summaryFuture;
       _notifications = await notificationsFuture;
       _technicians = await techniciansFuture;
@@ -301,6 +315,8 @@ class SerfixProvider extends ChangeNotifier {
     final cached = await SessionService.getSerfixCache();
     if (cached == null) return false;
     _requests = jsonList(cached['requests'], SerfixRequest.fromJson);
+    // Halaman berikutnya tidak bisa dimuat tanpa koneksi.
+    _hasMoreRequests = false;
     _categories = jsonList(cached['categories'], ServiceCategory.fromJson);
     final cachedSummary = cached['summary'];
     _summary = cachedSummary is Map
@@ -312,6 +328,44 @@ class SerfixProvider extends ChangeNotifier {
     _technicianReport =
         jsonList(cached['technicianReport'], TechnicianPerformance.fromJson);
     return true;
+  }
+
+  /// Mengambil [count] pengajuan terbaru. Server membatasi 100 per request,
+  /// jadi jendela yang lebih besar diambil dalam beberapa request paralel.
+  Future<List<SerfixRequest>> _fetchRequestWindow(int count) async {
+    const maxPerCall = 100;
+    final pages = await Future.wait([
+      for (var offset = 0; offset < count; offset += maxPerCall)
+        ApiService.getServiceRequests(
+          limit: count - offset < maxPerCall ? count - offset : maxPerCall,
+          offset: offset,
+        ),
+    ]);
+    return [for (final page in pages) ...page];
+  }
+
+  /// Memuat halaman pengajuan berikutnya dan menambahkannya ke [requests].
+  Future<void> loadMoreRequests() async {
+    if (!_hasMoreRequests || _loadingMoreRequests || _isLoading) return;
+    _loadingMoreRequests = true;
+    _notify();
+    try {
+      final page = await ApiService.getServiceRequests(
+        limit: requestPageSize,
+        offset: _requests.length,
+      );
+      // Pengajuan baru dapat menggeser offset; abaikan yang sudah tampil.
+      final known = {for (final request in _requests) request.id};
+      _requests = [
+        ..._requests,
+        ...page.where((request) => !known.contains(request.id)),
+      ];
+      _requestPages++;
+      _hasMoreRequests = page.length >= requestPageSize;
+    } finally {
+      _loadingMoreRequests = false;
+      _notify();
+    }
   }
 
   void _notify() {
