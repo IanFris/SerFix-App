@@ -329,317 +329,329 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
               ),
             ),
             Expanded(
-              child: ListView(
+              // Sengaja bukan ListView: ListView hanya membangun item yang
+              // dekat layar, dan Form.validate() hanya memeriksa field yang
+              // sedang ter-mount. Dengan Column, alamat & area di bawah
+              // layar tetap divalidasi saat "Kirim pesanan" ditekan.
+              child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(20, 0, 20,
                     MediaQuery.viewInsetsOf(context).bottom + AppSpacing.x4),
-                children: [
-                  // ---------- 1. Layanan (harga & durasi terlihat lebih dulu)
-                  const _BookingStepHeading(number: 1, title: 'Pilih layanan'),
-                  if (categories.isEmpty)
-                    const SerfixEmptyState(
-                      title: 'Layanan belum tersedia',
-                      message:
-                          'Tarik layar beranda untuk memuat ulang katalog.',
-                    )
-                  else
-                    for (final item in categories)
-                      _BookingServiceOption(
-                        category: item,
-                        selected: item.id == _categoryId,
-                        priceLabel: 'Mulai ${formatRupiah(item.baseFee)}',
-                        durationLabel: '± ${_duration(item.durationMinutes)}',
-                        icon: categoryIcon(item.name),
-                        onTap: () => setState(() => _categoryId = item.id),
-                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // ---------- 1. Layanan (harga & durasi terlihat lebih dulu)
+                    const _BookingStepHeading(
+                        number: 1, title: 'Pilih layanan'),
+                    if (categories.isEmpty)
+                      const SerfixEmptyState(
+                        title: 'Layanan belum tersedia',
+                        message:
+                            'Tarik layar beranda untuk memuat ulang katalog.',
+                      )
+                    else
+                      for (final item in categories)
+                        _BookingServiceOption(
+                          category: item,
+                          selected: item.id == _categoryId,
+                          priceLabel: 'Mulai ${formatRupiah(item.baseFee)}',
+                          durationLabel: '± ${_duration(item.durationMinutes)}',
+                          icon: categoryIcon(item.name),
+                          onTap: () => setState(() => _categoryId = item.id),
+                        ),
 
-                  // ---------- 2. Jadwal
-                  const SizedBox(height: AppSpacing.x4),
-                  const _BookingStepHeading(number: 2, title: 'Pilih jadwal'),
-                  SizedBox(
-                    height: 76,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: dates.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(width: AppSpacing.x2),
-                      itemBuilder: (_, index) {
-                        final date = dates[index];
-                        final open = _isOperatingDay(date);
-                        final selected = date == _selectedDate;
-                        final title = index == 0
-                            ? 'Hari ini'
-                            : index == 1
-                                ? 'Besok'
-                                : _dayNames[date.weekday - 1];
-                        return _DateChip(
-                          title: title,
-                          subtitle:
-                              '${date.day} ${_monthNames[date.month - 1]}',
-                          selected: selected,
-                          enabled: open,
-                          semanticLabel:
-                              '${_fullDayNames[date.weekday - 1]}, ${date.day} '
-                              '${_monthNames[date.month - 1]}'
-                              '${open ? '' : ', area tutup'}',
-                          onTap: () => setState(() {
-                            _selectedDate = date;
-                            _scheduleMissing = false;
-                          }),
-                        );
-                      },
+                    // ---------- 2. Jadwal
+                    const SizedBox(height: AppSpacing.x4),
+                    const _BookingStepHeading(number: 2, title: 'Pilih jadwal'),
+                    SizedBox(
+                      height: 76,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: dates.length,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(width: AppSpacing.x2),
+                        itemBuilder: (_, index) {
+                          final date = dates[index];
+                          final open = _isOperatingDay(date);
+                          final selected = date == _selectedDate;
+                          final title = index == 0
+                              ? 'Hari ini'
+                              : index == 1
+                                  ? 'Besok'
+                                  : _dayNames[date.weekday - 1];
+                          return _DateChip(
+                            title: title,
+                            subtitle:
+                                '${date.day} ${_monthNames[date.month - 1]}',
+                            selected: selected,
+                            enabled: open,
+                            semanticLabel:
+                                '${_fullDayNames[date.weekday - 1]}, ${date.day} '
+                                '${_monthNames[date.month - 1]}'
+                                '${open ? '' : ', area tutup'}',
+                            onTap: () => setState(() {
+                              _selectedDate = date;
+                              _scheduleMissing = false;
+                            }),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.x3),
-                  if (!_isOperatingDay(_selectedDate))
-                    Text(
-                      'Area ${_area.text.trim()} tidak beroperasi pada hari ini. '
-                      'Pilih tanggal lain.',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.error),
-                    )
-                  else if (_availabilityLoading && availability == null)
-                    const SerfixSkeleton(
-                        height: 44, radius: AppSpacing.radiusMd)
-                  else if (slots.every((slot) => !slot.$2))
-                    Text(
-                      availability != null
-                          ? 'Semua teknisi di ${_area.text.trim()} sudah penuh '
-                              'pada tanggal ini. Pilih tanggal lain.'
-                          : 'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
-                      style: theme.textTheme.bodySmall,
-                    )
-                  else
-                    Wrap(
-                      spacing: AppSpacing.x2,
-                      runSpacing: AppSpacing.x2,
-                      children: [
-                        for (final slot in slots)
-                          ChoiceChip(
-                            label: availability == null
-                                ? Text(_hhmm(slot.$1))
-                                : Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(_hhmm(slot.$1)),
-                                      Text(
-                                        (availability[_slotKey(slot.$1)] ?? 0) >
-                                                0
-                                            ? '${availability[_slotKey(slot.$1)]} teknisi'
-                                            : 'Penuh',
-                                        style: theme.textTheme.labelSmall,
-                                      ),
-                                    ],
-                                  ),
-                            selected: _selectedTime == slot.$1,
-                            onSelected: slot.$2
-                                ? (_) => setState(() {
-                                      _selectedTime = slot.$1;
-                                      _scheduleMissing = false;
-                                    })
-                                : null,
-                            tooltip: slot.$2
-                                ? null
-                                : (availability != null &&
-                                        (availability[_slotKey(slot.$1)] ??
-                                                0) ==
-                                            0
-                                    ? 'Teknisi penuh'
-                                    : 'Slot sudah lewat'),
-                          ),
-                      ],
-                    ),
-                  if (_scheduleMissing)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.x2),
-                      child: Text(
-                        'Pilih jam kedatangan teknisi.',
+                    const SizedBox(height: AppSpacing.x3),
+                    if (!_isOperatingDay(_selectedDate))
+                      Text(
+                        'Area ${_area.text.trim()} tidak beroperasi pada hari ini. '
+                        'Pilih tanggal lain.',
                         style: theme.textTheme.bodySmall
                             ?.copyWith(color: theme.colorScheme.error),
-                      ),
-                    ),
-                  const SizedBox(height: AppSpacing.x1),
-                  Text(
-                    _selectedArea == null
-                        ? 'Pilih area di langkah 4 untuk melihat ketersediaan teknisi. '
-                            'Jam layanan umum 08.00–17.00.'
-                        : 'Jam layanan ${_area.text.trim()}: '
-                            '${_hhmm(_parseTime(_selectedArea!.openingTime, const TimeOfDay(hour: 8, minute: 0)))}–'
-                            '${_hhmm(_parseTime(_selectedArea!.closingTime, const TimeOfDay(hour: 17, minute: 0)))}. '
-                            'Teknisi dikonfirmasi setelah pesanan dikirim.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-
-                  // ---------- 3. Kendala
-                  const SizedBox(height: AppSpacing.x6),
-                  const _BookingStepHeading(
-                      number: 3, title: 'Ceritakan kendalanya'),
-                  _input(_device, 'Perangkat', 'Contoh: AC Daikin 1 PK'),
-                  _input(
-                      _issue, 'Keluhan', 'Contoh: AC menyala tapi tidak dingin',
-                      maxLines: 3),
-                  const SizedBox(height: AppSpacing.x3),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : _pickPhoto,
-                      icon: const Icon(Icons.add_photo_alternate_outlined),
-                      label: Text(
-                        _photo == null
-                            ? 'Tambah foto kerusakan (opsional)'
-                            : 'Ganti foto',
-                      ),
-                    ),
-                  ),
-                  if (_photoBytes != null) ...[
-                    const SizedBox(height: AppSpacing.x2),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                      child: Image.memory(
-                        _photoBytes!,
-                        height: 144,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        semanticLabel: 'Foto kerusakan yang dipilih',
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _saving
-                            ? null
-                            : () => setState(() {
-                                  _photo = null;
-                                  _photoBytes = null;
-                                }),
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Hapus foto'),
-                      ),
-                    ),
-                  ],
-
-                  // ---------- 4. Alamat
-                  const SizedBox(height: AppSpacing.x6),
-                  const _BookingStepHeading(number: 4, title: 'Alamat servis'),
-                  if (_addresses.isNotEmpty)
-                    Wrap(
-                      spacing: AppSpacing.x2,
-                      runSpacing: AppSpacing.x2,
-                      children: [
-                        for (final address in _addresses.take(4))
-                          ActionChip(
-                            avatar:
-                                const Icon(Icons.bookmark_outline, size: 18),
-                            label: Text(address.label.isEmpty
-                                ? 'Alamat tersimpan'
-                                : address.label),
-                            onPressed: () => _useAddress(address),
-                          ),
-                      ],
-                    ),
-                  _input(_address, 'Alamat lengkap',
-                      'Nama jalan, nomor rumah, patokan',
-                      maxLines: 2),
-                  if (_areas.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.x3),
-                    Text('Area layanan', style: theme.textTheme.labelLarge),
-                    const SizedBox(height: AppSpacing.x2),
-                    FormField<String>(
-                      validator: (_) => _area.text.trim().isEmpty
-                          ? 'Pilih area layanan'
-                          : null,
-                      builder: (field) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      )
+                    else if (_availabilityLoading && availability == null)
+                      const SerfixSkeleton(
+                          height: 44, radius: AppSpacing.radiusMd)
+                    else if (slots.every((slot) => !slot.$2))
+                      Text(
+                        availability != null
+                            ? 'Semua teknisi di ${_area.text.trim()} sudah penuh '
+                                'pada tanggal ini. Pilih tanggal lain.'
+                            : 'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
+                        style: theme.textTheme.bodySmall,
+                      )
+                    else
+                      Wrap(
+                        spacing: AppSpacing.x2,
+                        runSpacing: AppSpacing.x2,
                         children: [
-                          Wrap(
-                            spacing: AppSpacing.x2,
-                            runSpacing: AppSpacing.x2,
-                            children: [
-                              for (final area in _areas)
-                                ChoiceChip(
-                                  label: Text(area.name),
-                                  selected: _selectedArea == area,
-                                  onSelected: (_) {
-                                    setState(() => _area.text = area.name);
-                                    field.didChange(_area.text);
-                                  },
-                                ),
-                            ],
-                          ),
-                          if (field.hasError)
-                            Padding(
-                              padding:
-                                  const EdgeInsets.only(top: AppSpacing.x2),
-                              child: Text(
-                                field.errorText!,
-                                style: theme.textTheme.bodySmall
-                                    ?.copyWith(color: theme.colorScheme.error),
-                              ),
+                          for (final slot in slots)
+                            ChoiceChip(
+                              label: availability == null
+                                  ? Text(_hhmm(slot.$1))
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(_hhmm(slot.$1)),
+                                        Text(
+                                          (availability[_slotKey(slot.$1)] ??
+                                                      0) >
+                                                  0
+                                              ? '${availability[_slotKey(slot.$1)]} teknisi'
+                                              : 'Penuh',
+                                          style: theme.textTheme.labelSmall,
+                                        ),
+                                      ],
+                                    ),
+                              selected: _selectedTime == slot.$1,
+                              onSelected: slot.$2
+                                  ? (_) => setState(() {
+                                        _selectedTime = slot.$1;
+                                        _scheduleMissing = false;
+                                      })
+                                  : null,
+                              tooltip: slot.$2
+                                  ? null
+                                  : (availability != null &&
+                                          (availability[_slotKey(slot.$1)] ??
+                                                  0) ==
+                                              0
+                                      ? 'Teknisi penuh'
+                                      : 'Slot sudah lewat'),
                             ),
                         ],
                       ),
-                    ),
-                  ] else
-                    _input(_area, 'Area layanan', 'Contoh: Surabaya'),
-
-                  const SizedBox(height: AppSpacing.x6),
-                  const _BookingStepHeading(
-                      number: 5, title: 'Voucher promo (opsional)'),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _voucherController,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Kode voucher',
-                            hintText: 'Masukkan kode voucher',
-                          ),
+                    if (_scheduleMissing)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.x2),
+                        child: Text(
+                          'Pilih jam kedatangan teknisi.',
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: theme.colorScheme.error),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.x2),
-                      FilledButton.tonal(
-                        onPressed: _checkingVoucher || category == null
-                            ? null
-                            : () => _applyVoucher(category.baseFee),
-                        child: Text(_checkingVoucher ? '...' : 'Cek'),
+                    const SizedBox(height: AppSpacing.x1),
+                    Text(
+                      _selectedArea == null
+                          ? 'Pilih area di langkah 4 untuk melihat ketersediaan teknisi. '
+                              'Jam layanan umum 08.00–17.00.'
+                          : 'Jam layanan ${_area.text.trim()}: '
+                              '${_hhmm(_parseTime(_selectedArea!.openingTime, const TimeOfDay(hour: 8, minute: 0)))}–'
+                              '${_hhmm(_parseTime(_selectedArea!.closingTime, const TimeOfDay(hour: 17, minute: 0)))}. '
+                              'Teknisi dikonfirmasi setelah pesanan dikirim.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+
+                    // ---------- 3. Kendala
+                    const SizedBox(height: AppSpacing.x6),
+                    const _BookingStepHeading(
+                        number: 3, title: 'Ceritakan kendalanya'),
+                    _input(_device, 'Perangkat', 'Contoh: AC Daikin 1 PK'),
+                    _input(_issue, 'Keluhan',
+                        'Contoh: AC menyala tapi tidak dingin',
+                        maxLines: 3),
+                    const SizedBox(height: AppSpacing.x3),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: _saving ? null : _pickPhoto,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(
+                          _photo == null
+                              ? 'Tambah foto kerusakan (opsional)'
+                              : 'Ganti foto',
+                        ),
+                      ),
+                    ),
+                    if (_photoBytes != null) ...[
+                      const SizedBox(height: AppSpacing.x2),
+                      ClipRRect(
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusMd),
+                        child: Image.memory(
+                          _photoBytes!,
+                          height: 144,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          semanticLabel: 'Foto kerusakan yang dipilih',
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() {
+                                    _photo = null;
+                                    _photoBytes = null;
+                                  }),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Hapus foto'),
+                        ),
                       ),
                     ],
-                  ),
-                  if (_vouchers.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.x2),
-                    Wrap(
-                      spacing: AppSpacing.x2,
-                      runSpacing: AppSpacing.x2,
-                      children: [
-                        for (final v in _vouchers.take(4))
-                          ActionChip(
-                            avatar: const Icon(Icons.local_offer_outlined,
-                                size: 16),
-                            label: Text(v.code),
-                            onPressed: category == null
-                                ? null
-                                : () {
-                                    _voucherController.text = v.code;
-                                    unawaited(_applyVoucher(category.baseFee));
-                                  },
-                          ),
-                      ],
-                    ),
-                  ],
-                  if (_voucherStatusMessage != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.x2),
-                      child: Text(
-                        _voucherStatusMessage!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: _appliedVoucherCode != null
-                              ? AppColors.success
-                              : theme.colorScheme.error,
-                          fontWeight: FontWeight.w600,
+
+                    // ---------- 4. Alamat
+                    const SizedBox(height: AppSpacing.x6),
+                    const _BookingStepHeading(
+                        number: 4, title: 'Alamat servis'),
+                    if (_addresses.isNotEmpty)
+                      Wrap(
+                        spacing: AppSpacing.x2,
+                        runSpacing: AppSpacing.x2,
+                        children: [
+                          for (final address in _addresses.take(4))
+                            ActionChip(
+                              avatar:
+                                  const Icon(Icons.bookmark_outline, size: 18),
+                              label: Text(address.label.isEmpty
+                                  ? 'Alamat tersimpan'
+                                  : address.label),
+                              onPressed: () => _useAddress(address),
+                            ),
+                        ],
+                      ),
+                    _input(_address, 'Alamat lengkap',
+                        'Nama jalan, nomor rumah, patokan',
+                        maxLines: 2),
+                    if (_areas.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.x3),
+                      Text('Area layanan', style: theme.textTheme.labelLarge),
+                      const SizedBox(height: AppSpacing.x2),
+                      FormField<String>(
+                        validator: (_) => _area.text.trim().isEmpty
+                            ? 'Pilih area layanan'
+                            : null,
+                        builder: (field) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: AppSpacing.x2,
+                              runSpacing: AppSpacing.x2,
+                              children: [
+                                for (final area in _areas)
+                                  ChoiceChip(
+                                    label: Text(area.name),
+                                    selected: _selectedArea == area,
+                                    onSelected: (_) {
+                                      setState(() => _area.text = area.name);
+                                      field.didChange(_area.text);
+                                    },
+                                  ),
+                              ],
+                            ),
+                            if (field.hasError)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(top: AppSpacing.x2),
+                                child: Text(
+                                  field.errorText!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.error),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                    ] else
+                      _input(_area, 'Area layanan', 'Contoh: Surabaya'),
+
+                    const SizedBox(height: AppSpacing.x6),
+                    const _BookingStepHeading(
+                        number: 5, title: 'Voucher promo (opsional)'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _voucherController,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(
+                              labelText: 'Kode voucher',
+                              hintText: 'Masukkan kode voucher',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.x2),
+                        FilledButton.tonal(
+                          onPressed: _checkingVoucher || category == null
+                              ? null
+                              : () => _applyVoucher(category.baseFee),
+                          child: Text(_checkingVoucher ? '...' : 'Cek'),
+                        ),
+                      ],
                     ),
-                ],
+                    if (_vouchers.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.x2),
+                      Wrap(
+                        spacing: AppSpacing.x2,
+                        runSpacing: AppSpacing.x2,
+                        children: [
+                          for (final v in _vouchers.take(4))
+                            ActionChip(
+                              avatar: const Icon(Icons.local_offer_outlined,
+                                  size: 16),
+                              label: Text(v.code),
+                              onPressed: category == null
+                                  ? null
+                                  : () {
+                                      _voucherController.text = v.code;
+                                      unawaited(
+                                          _applyVoucher(category.baseFee));
+                                    },
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (_voucherStatusMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.x2),
+                        child: Text(
+                          _voucherStatusMessage!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: _appliedVoucherCode != null
+                                ? AppColors.success
+                                : theme.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
 
@@ -856,7 +868,9 @@ class _BookingStepHeading extends StatelessWidget {
                       fontSize: 12, fontWeight: FontWeight.w800)),
             ),
             const SizedBox(width: AppSpacing.x2),
-            Text(title, style: theme.textTheme.titleMedium),
+            // Expanded agar judul panjang membungkus, tidak overflow saat
+            // ukuran teks aksesibilitas diperbesar.
+            Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
           ],
         ),
       ),

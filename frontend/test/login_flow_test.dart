@@ -1,0 +1,108 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:serfix/providers/auth_provider.dart';
+import 'package:serfix/providers/serfix_provider.dart';
+import 'package:serfix/providers/settings_provider.dart';
+import 'package:serfix/screens/auth/login_screen.dart';
+import 'package:serfix/services/session_service.dart';
+
+import 'support/fake_serfix_server.dart';
+
+/// Alur login dari sudut pandang pengguna: validasi form, pesan galat dari
+/// server, dan sesi tersimpan setelah berhasil.
+void main() {
+  late FakeSerfixServer server;
+  late AuthProvider auth;
+
+  Future<void> pumpLogin(WidgetTester tester) async {
+    usePhoneView(tester);
+    resetSession();
+    auth = AuthProvider();
+    await tester.runAsync(() async {
+      while (auth.isInitializing) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    });
+    final serfix = SerfixProvider(pollInterval: const Duration(hours: 1));
+    addTearDown(serfix.dispose);
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ChangeNotifierProvider<SerfixProvider>.value(value: serfix),
+        ChangeNotifierProvider<SettingsProvider>(
+            create: (_) => SettingsProvider()),
+      ],
+      child: const MaterialApp(home: LoginScreen()),
+    ));
+    await tester.pump();
+  }
+
+  Future<void> fillAndSubmit(
+      WidgetTester tester, String email, String password) async {
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Alamat email'), email);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'), password);
+    await tester.tap(find.text('Masuk'));
+    await settleRequests(tester);
+  }
+
+  setUp(() => server = FakeSerfixServer());
+
+  testWidgets('empty form shows validation errors and sends nothing',
+      (tester) async {
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      await tester.tap(find.text('Masuk'));
+      await tester.pump();
+
+      expect(find.text('Email wajib diisi'), findsOneWidget);
+      expect(find.text('Password wajib diisi'), findsOneWidget);
+      expect(server.posts, isEmpty);
+      expect(auth.isAuthenticated, isFalse);
+    }, () => server.client);
+  });
+
+  testWidgets('invalid email and short password are rejected locally',
+      (tester) async {
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      await fillAndSubmit(tester, 'rina-at-contoh', '123');
+
+      expect(find.text('Format email tidak valid'), findsOneWidget);
+      expect(find.text('Password minimal 6 karakter'), findsOneWidget);
+      expect(server.posts, isEmpty);
+    }, () => server.client);
+  });
+
+  testWidgets('server rejection is shown in a snackbar', (tester) async {
+    server.loginError = 'Email atau password salah.';
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      await fillAndSubmit(tester, 'rina@contoh.id', 'rahasia123');
+
+      expect(server.postsTo('/auth/login.php'), hasLength(1));
+      expect(find.text('Email atau password salah.'), findsOneWidget);
+      expect(auth.isAuthenticated, isFalse);
+      expect(auth.isLoading, isFalse);
+    }, () => server.client);
+  });
+
+  testWidgets('successful login stores the session', (tester) async {
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      await fillAndSubmit(tester, '  rina@contoh.id ', 'rahasia123');
+
+      final body = server.postsTo('/auth/login.php').single;
+      expect(body['email'], 'rina@contoh.id', reason: 'email di-trim');
+      expect(body['password'], 'rahasia123');
+      expect(auth.isAuthenticated, isTrue);
+      expect(auth.currentUser?.name, 'Rina');
+
+      final stored = await tester.runAsync(SessionService.getUser);
+      expect(stored?.token, 'b' * 64);
+    }, () => server.client);
+  });
+}
