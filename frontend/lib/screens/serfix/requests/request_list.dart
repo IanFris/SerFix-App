@@ -9,6 +9,7 @@ import '../../../widgets/serfix_components.dart';
 import '../serfix_helpers.dart';
 import 'request_actions.dart';
 import 'request_card.dart';
+import 'request_filters.dart';
 
 class RequestList extends StatefulWidget {
   const RequestList({super.key});
@@ -20,8 +21,9 @@ class RequestList extends StatefulWidget {
 class _RequestListState extends State<RequestList> {
   static const _pageSize = 20;
 
+  final _searchController = TextEditingController();
   String _search = '';
-  String _status = '';
+  String? _status;
   int? _categoryId;
   DateTimeRange? _dateRange;
   Timer? _searchDebounce;
@@ -29,8 +31,13 @@ class _RequestListState extends State<RequestList> {
   bool _loadingServer = false;
   bool _hasMoreServer = false;
 
+  /// Nomor permintaan terakhir: jawaban yang datang terlambat, setelah filter
+  /// diganti atau dihapus, tidak boleh menimpa daftar yang sedang tampil.
+  int _fetchTicket = 0;
+
   Future<void> _fetchFiltered({bool append = false}) async {
     final provider = context.read<SerfixProvider>();
+    final ticket = ++_fetchTicket;
     setState(() => _loadingServer = true);
     try {
       final offset = append ? (_serverResults?.length ?? 0) : 0;
@@ -42,20 +49,25 @@ class _RequestListState extends State<RequestList> {
         limit: _pageSize,
         offset: offset,
       );
-      if (!mounted) return;
+      if (!mounted || ticket != _fetchTicket) return;
       setState(() {
         _serverResults = append ? [...?_serverResults, ...fetched] : fetched;
         _hasMoreServer = fetched.length >= _pageSize;
       });
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      if (!mounted || ticket != _fetchTicket) return;
+      // Saringan tetap berlaku untuk pesanan yang sudah ada di HP.
+      if (!append) setState(() => _serverResults = null);
+      showSerfixError(context, error);
     } finally {
-      if (mounted) setState(() => _loadingServer = false);
+      if (mounted && ticket == _fetchTicket) {
+        setState(() => _loadingServer = false);
+      }
     }
   }
 
-  /// Filter kategori/tanggal selalu dari server. Pencarian teks cukup lokal
-  /// bila semua pengajuan sudah termuat; bila belum, server yang mencari.
+  /// Filter layanan/tanggal selalu dari server. Pencarian teks cukup lokal
+  /// bila semua pesanan sudah termuat; bila belum, server yang mencari.
   bool get _needsServer =>
       _categoryId != null ||
       _dateRange != null ||
@@ -66,11 +78,15 @@ class _RequestListState extends State<RequestList> {
     if (_needsServer) {
       unawaited(_fetchFiltered());
     } else {
-      setState(() {
-        _serverResults = null;
-        _hasMoreServer = false;
-      });
+      setState(_dropServerResults);
     }
+  }
+
+  void _dropServerResults() {
+    _fetchTicket++;
+    _serverResults = null;
+    _hasMoreServer = false;
+    _loadingServer = false;
   }
 
   void _onSearchChanged(String value) {
@@ -86,62 +102,79 @@ class _RequestListState extends State<RequestList> {
     try {
       await context.read<SerfixProvider>().loadMoreRequests();
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      if (mounted) showSerfixError(context, error);
     }
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchController.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickDateRange() async {
-    final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 2),
-      lastDate: DateTime(now.year + 2),
-      initialDateRange: _dateRange,
-    );
-    if (picked != null && mounted) {
-      setState(() => _dateRange = picked);
-      _applyFilters();
-    }
   }
 
   void _clearFilters() {
     _searchDebounce?.cancel();
+    _searchController.clear();
     setState(() {
       _search = '';
-      _status = '';
+      _status = null;
       _categoryId = null;
       _dateRange = null;
-      _serverResults = null;
-      _hasMoreServer = false;
+      _dropServerResults();
     });
+  }
+
+  bool _matches(SerfixRequest request, {required bool searchedByServer}) {
+    final query = _search.trim().toLowerCase();
+    final range = _dateRange;
+    final day = DateUtils.dateOnly(request.scheduledAt);
+    return (searchedByServer ||
+            query.isEmpty ||
+            request.service.toLowerCase().contains(query) ||
+            request.device.toLowerCase().contains(query) ||
+            request.issue.toLowerCase().contains(query) ||
+            request.customerName.toLowerCase().contains(query) ||
+            request.id.toString().contains(query)) &&
+        (_status == null || orderStatusFilterKey(request) == _status) &&
+        (_categoryId == null || request.categoryId == _categoryId) &&
+        (range == null ||
+            (!day.isBefore(DateUtils.dateOnly(range.start)) &&
+                !day.isAfter(DateUtils.dateOnly(range.end))));
+  }
+
+  /// Menyebut saringan yang sedang dipakai, mis. 'Tidak ada pesanan Servis AC
+  /// berstatus selesai pada 1–14 Des.'
+  String _noMatchMessage(List<ServiceCategory> categories) {
+    final query = _search.trim();
+    final range = _dateRange;
+    final service = categories
+        .where((category) => category.id == _categoryId)
+        .map((category) => category.name);
+    return '${[
+      'Tidak ada pesanan',
+      ...service,
+      if (_status != null)
+        'berstatus ${orderStatusFilters[_status]?.toLowerCase()}',
+      if (range != null) 'pada ${formatDateRange(range)}',
+      if (query.isNotEmpty) 'yang cocok dengan "$query"',
+    ].join(' ')}.';
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SerfixProvider>();
+    final role = provider.role;
+    final isCustomer = role == SerfixRole.customer;
     final fromServer = _serverResults != null;
     final source = _serverResults ?? provider.requests;
-    final displayed = source.where((request) {
-      final query = _search.toLowerCase();
-      // Hasil server sudah difilter pencarian (termasuk deskripsi kerusakan).
-      final matchesSearch = fromServer ||
-          query.isEmpty ||
-          request.service.toLowerCase().contains(query) ||
-          request.device.toLowerCase().contains(query) ||
-          request.customerName.toLowerCase().contains(query) ||
-          request.id.toString().contains(query);
-      final matchesStatus =
-          _status.isEmpty || orderStatusFilterKey(request) == _status;
-      final matchesCategory =
-          _categoryId == null || request.categoryId == _categoryId;
-      return matchesSearch && matchesStatus && matchesCategory;
-    }).toList();
+    final displayed = source
+        .where((request) => _matches(request, searchedByServer: fromServer))
+        .toList();
+    final filtering = _search.trim().isNotEmpty ||
+        _status != null ||
+        _categoryId != null ||
+        _dateRange != null;
     final canLoadMore = fromServer ? _hasMoreServer : provider.hasMoreRequests;
     final loadingMore = _loadingServer || provider.isLoadingMoreRequests;
     return RefreshIndicator(
@@ -154,129 +187,100 @@ class _RequestListState extends State<RequestList> {
       },
       child: ListView(
         // Ruang bawah ekstra agar tombol pada kartu terakhir tidak tertutup
-        // tombol "Ajukan servis" (FAB).
-        padding: EdgeInsets.fromLTRB(
-            18, 16, 18, provider.role == SerfixRole.customer ? 104 : 24),
+        // tombol "Pesan servis" (FAB).
+        padding: EdgeInsets.fromLTRB(18, 16, 18, isCustomer ? 104 : 24),
         children: [
           Text(
-              provider.role == SerfixRole.customer
-                  ? 'Pesanan Saya'
-                  : 'Pengajuan servis',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 4),
-          Text(provider.role == SerfixRole.customer
-              ? 'Pantau status, jadwal, dan biaya servis Anda.'
-              : 'Jadwal, penugasan teknisi, biaya, dan progres servis.'),
-          const SizedBox(height: 14),
-          TextField(
-            decoration: InputDecoration(
-              labelText: provider.role == SerfixRole.customer
-                  ? 'Cari layanan atau nomor pesanan'
-                  : 'Cari layanan atau pelanggan',
-              prefixIcon: const Icon(Icons.search),
-            ),
-            onChanged: _onSearchChanged,
+            switch (role) {
+              SerfixRole.customer => 'Pesanan saya',
+              SerfixRole.technician => 'Tugas saya',
+              _ => 'Semua pesanan',
+            },
+            style: Theme.of(context).textTheme.titleLarge,
           ),
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _status.isEmpty ? null : _status,
-            decoration: const InputDecoration(labelText: 'Filter status'),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('Semua status')),
-              for (final entry in orderStatusFilters.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: (value) => setState(() => _status = value ?? ''),
+          const SizedBox(height: 12),
+          RequestFilterBar(
+            searchController: _searchController,
+            searchHint: isCustomer
+                ? 'Cari perangkat atau nomor pesanan'
+                : 'Cari pelanggan, perangkat, atau nomor',
+            onSearchChanged: _onSearchChanged,
+            status: _status,
+            onStatusChanged: (value) => setState(() => _status = value),
+            categories: provider.categories,
+            categoryId: _categoryId,
+            onCategoryChanged: (value) {
+              setState(() => _categoryId = value);
+              _applyFilters();
+            },
+            dateRange: _dateRange,
+            onDateRangeChanged: (value) {
+              setState(() => _dateRange = value);
+              _applyFilters();
+            },
+            onClearAll: _clearFilters,
           ),
-          const SizedBox(height: 10),
-          if (provider.categories.isNotEmpty)
-            DropdownButtonFormField<int?>(
-              isExpanded: true,
-              initialValue: _categoryId,
-              decoration: const InputDecoration(labelText: 'Filter kategori'),
-              items: [
-                const DropdownMenuItem<int?>(
-                    value: null, child: Text('Semua kategori')),
-                for (final cat in provider.categories)
-                  DropdownMenuItem<int?>(value: cat.id, child: Text(cat.name)),
-              ],
-              onChanged: (value) {
-                setState(() => _categoryId = value);
-                _applyFilters();
-              },
-            ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _pickDateRange,
-                icon: const Icon(Icons.date_range_outlined, size: 18),
-                label: Text(_dateRange == null
-                    ? 'Rentang tanggal'
-                    : '${formatDate(_dateRange!.start)} – ${formatDate(_dateRange!.end)}'),
+          const SizedBox(height: 8),
+          if (_loadingServer)
+            const LinearProgressIndicator(
+                semanticsLabel: 'Mencari pesanan yang cocok'),
+          const SizedBox(height: 8),
+          if (displayed.isNotEmpty)
+            for (final request in displayed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: RequestCard(request: request, detailed: true),
+              )
+          else if (_loadingServer)
+            // Hasilnya belum pasti kosong; jangan bilang "tidak ada" dulu.
+            const SizedBox.shrink()
+          else if (canLoadMore)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Belum ada yang cocok di ${source.length} pesanan terbaru.',
+                textAlign: TextAlign.center,
               ),
-              if (_dateRange != null ||
-                  _categoryId != null ||
-                  _status.isNotEmpty ||
-                  _search.isNotEmpty)
-                TextButton.icon(
-                  onPressed: _clearFilters,
-                  icon: const Icon(Icons.clear, size: 18),
-                  label: const Text('Reset filter'),
-                ),
-            ],
-          ),
-          if (_loadingServer) const LinearProgressIndicator(),
-          const SizedBox(height: 14),
-          if (displayed.isEmpty && !canLoadMore)
-            SerfixEmptyState(
-              title: source.isEmpty
-                  ? 'Belum ada pengajuan'
-                  : 'Tidak ada yang cocok',
-              message: source.isEmpty
-                  ? (provider.role == SerfixRole.customer
-                      ? 'Pilih layanan, lihat estimasi biaya, lalu atur jadwal '
-                          'kedatangan teknisi.'
-                      : 'Pengajuan servis akan tampil di sini setelah dibuat.')
-                  : 'Ubah pencarian atau filter untuk melihat pengajuan lain.',
-              actionLabel: source.isEmpty
-                  ? (provider.role == SerfixRole.customer
-                      ? 'Pesan layanan'
-                      : null)
-                  : 'Hapus filter',
-              onAction: source.isEmpty
-                  ? (provider.role == SerfixRole.customer
-                      ? () => showRequestForm(context)
-                      : null)
-                  : _clearFilters,
             )
-          else ...[
-            ...displayed.map((request) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: RequestCard(request: request, detailed: true),
-                )),
-            if (displayed.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text('Belum ada yang cocok di data yang sudah dimuat.',
-                    textAlign: TextAlign.center),
-              ),
-            if (canLoadMore)
-              Center(
-                child: OutlinedButton.icon(
-                  onPressed: loadingMore ? null : _loadMore,
-                  icon: loadingMore
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.expand_more),
-                  label: const Text('Muat lebih banyak'),
+          else if (filtering)
+            SerfixEmptyState(
+              title: 'Tidak ada yang cocok',
+              message: _noMatchMessage(provider.categories),
+              actionLabel: 'Hapus filter',
+              onAction: _clearFilters,
+            )
+          else
+            switch (role) {
+              SerfixRole.customer => SerfixEmptyState(
+                  title: 'Belum ada pesanan',
+                  message: 'Pilih servisnya, lihat harga awalnya, lalu '
+                      'tentukan kapan teknisi datang.',
+                  actionLabel: 'Pesan servis',
+                  onAction: () => showRequestForm(context),
                 ),
+              SerfixRole.technician => const SerfixEmptyState(
+                  title: 'Belum ada tugas',
+                  message: 'Tugas muncul di sini setelah admin menunjuk Anda '
+                      'untuk sebuah pesanan.',
+                ),
+              _ => const SerfixEmptyState(
+                  title: 'Belum ada pesanan',
+                  message: 'Pesanan muncul di sini begitu ada pelanggan yang '
+                      'memesan servis.',
+                ),
+            },
+          if (canLoadMore && (displayed.isNotEmpty || !_loadingServer))
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: loadingMore ? null : _loadMore,
+                icon: loadingMore
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.expand_more),
+                label: const Text('Tampilkan pesanan lebih lama'),
               ),
-          ],
+            ),
         ],
       ),
     );

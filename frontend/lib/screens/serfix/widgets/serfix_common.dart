@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 
 /// Judul bagian: cukup teks. Hierarki datang dari ukuran dan jarak, tanpa
@@ -33,7 +32,7 @@ class InfoTile extends StatelessWidget {
   Widget build(BuildContext context) => Card(
         child: ListTile(
           minVerticalPadding: AppSpacing.x3,
-          leading: Icon(icon, color: AppColors.primary),
+          leading: Icon(icon),
           title: Text(title, style: Theme.of(context).textTheme.titleSmall),
           subtitle: Text(subtitle),
         ),
@@ -47,16 +46,23 @@ class DetailRow extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 17, color: const Color(0xFF72808C)),
-          const SizedBox(width: 7),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
-        ],
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon,
+            size: AppSpacing.iconSmall,
+            color: theme.colorScheme.onSurfaceVariant),
+        const SizedBox(width: AppSpacing.x2),
+        Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+      ],
+    );
+  }
 }
 
+/// Keterangan kecil yang tidak bisa diketuk, mis. "Lunas". Sengaja tanpa
+/// latar warna supaya tidak terlihat seperti tombol.
 class MiniTag extends StatelessWidget {
   const MiniTag({super.key, required this.icon, required this.text});
 
@@ -64,22 +70,16 @@ class MiniTag extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: AppColors.primary),
-            const SizedBox(width: AppSpacing.x1),
-            Text(text,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: AppColors.primary,
-                    )),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: AppSpacing.iconSmall, color: color),
+        const SizedBox(width: AppSpacing.x1),
+        Text(text, style: theme.textTheme.labelMedium?.copyWith(color: color)),
+      ],
+    );
+  }
 }

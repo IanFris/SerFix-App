@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/friendly_error.dart';
 import '../services/session_service.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -62,7 +63,7 @@ class AuthProvider extends ChangeNotifier {
       return true;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = e.toString();
+      _errorMessage = friendlyError(e);
       notifyListeners();
       return false;
     }
@@ -82,10 +83,26 @@ class AuthProvider extends ChangeNotifier {
       return true;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = e.toString();
+      _errorMessage = friendlyError(e);
       notifyListeners();
       return false;
     }
+  }
+
+  /// Dipanggil setelah nama di profil diganti, supaya sapaan ikut berubah.
+  Future<void> updateName(String name) async {
+    final user = _currentUser;
+    if (user == null || user.isGuest) return;
+    final renamed = User(
+      id: user.id,
+      name: name,
+      email: user.email,
+      role: user.role,
+      token: user.token,
+    );
+    _currentUser = renamed;
+    notifyListeners();
+    await SessionService.saveUser(renamed);
   }
 
   Future<void> logout() async {
@@ -108,7 +125,7 @@ class AuthProvider extends ChangeNotifier {
     _currentUser = null;
     await SessionService.clearUser();
     _errorMessage = logoutError
-        ? 'Sesi lokal sudah dihapus, tetapi server belum mengonfirmasi logout.'
+        ? 'Anda sudah keluar di HP ini, tetapi server belum menerima kabarnya.'
         : null;
     notifyListeners();
   }

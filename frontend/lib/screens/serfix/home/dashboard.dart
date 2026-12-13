@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../models/user.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/serfix_provider.dart';
+import '../../../widgets/order_status.dart';
 import '../main_tab.dart';
 import '../requests/request_card.dart';
 import '../widgets/serfix_common.dart';
@@ -24,7 +26,7 @@ class Dashboard extends StatelessWidget {
     if (role == SerfixRole.customer) {
       return CustomerHome(user: user, onNavigate: onNavigate);
     }
-    return _StaffHome(role: role, onNavigate: onNavigate);
+    return _StaffHome(user: user, role: role, onNavigate: onNavigate);
   }
 }
 
@@ -43,7 +45,8 @@ class _GuestHome extends StatelessWidget {
     ),
     (
       Icons.chat_bubble_outline,
-      'Lacak teknisi, chat, dan klaim garansi dari satu tempat.'
+      'Chat dengan teknisi, lihat posisinya, dan klaim garansi lewat aplikasi '
+          'ini.'
     ),
   ];
 
@@ -54,10 +57,12 @@ class _GuestHome extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.x4, AppSpacing.x6, AppSpacing.x4, AppSpacing.x12),
       children: [
-        Text('Selamat datang di SerFix', style: theme.textTheme.headlineSmall),
+        Text('Servis AC dan elektronik di rumah',
+            style: theme.textTheme.headlineSmall),
         const SizedBox(height: AppSpacing.x2),
         Text(
-          'Teknisi langganan untuk AC dan elektronik di rumah Anda.',
+          'Lihat harganya dulu, pilih jadwal, lalu teknisi datang ke alamat '
+          'Anda.',
           style: theme.textTheme.bodyLarge
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
@@ -85,10 +90,42 @@ class _GuestHome extends StatelessWidget {
   }
 }
 
-/// Staf: ringkasan angka operasional dan pengajuan terbaru.
-class _StaffHome extends StatelessWidget {
-  const _StaffHome({required this.role, required this.onNavigate});
+/// Satu kalimat tentang hal yang paling perlu ditangani staf sekarang.
+String staffSummary(SerfixRole role, DashboardSummary summary) {
+  if (role == SerfixRole.technician) {
+    if (summary.inProgress > 0) {
+      return '${summary.inProgress} servis sedang Anda kerjakan.';
+    }
+    if (summary.assigned > 0) {
+      return '${summary.assigned} tugas belum dimulai.';
+    }
+    return summary.waitingApproval > 0
+        ? '${summary.waitingApproval} tugas menunggu persetujuan biaya.'
+        : 'Belum ada tugas untuk Anda.';
+  }
+  if (summary.requested > 0) {
+    return '${summary.requested} pesanan belum punya teknisi.';
+  }
+  if (summary.pendingPayments > 0) {
+    return '${summary.pendingPayments} pembayaran menunggu dicek.';
+  }
+  if (summary.pendingWarrantyClaims > 0) {
+    return '${summary.pendingWarrantyClaims} klaim garansi menunggu jawaban.';
+  }
+  return summary.lowStockParts > 0
+      ? 'Stok ${summary.lowStockParts} sparepart menipis.'
+      : 'Tidak ada yang menunggu tindakan saat ini.';
+}
 
+/// Staf: yang perlu ditangani, ringkasan angka, dan pesanan terbaru.
+class _StaffHome extends StatelessWidget {
+  const _StaffHome({
+    required this.user,
+    required this.role,
+    required this.onNavigate,
+  });
+
+  final User? user;
   final SerfixRole role;
   final ValueChanged<MainTab> onNavigate;
 
@@ -103,10 +140,15 @@ class _StaffHome extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.x4, AppSpacing.x4, AppSpacing.x4, AppSpacing.x12),
         children: [
-          Text('Halo, ${role.label}', style: theme.textTheme.headlineSmall),
+          Text(greetingFor(user), style: theme.textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.x1),
           Text(
-            _subtitle(role),
+            // Sebelum data pertama datang, angka nol belum berarti apa-apa.
+            provider.lastSyncedAt != null
+                ? staffSummary(role, provider.summary)
+                : provider.isLoading
+                    ? 'Memuat pekerjaan...'
+                    : 'Data pekerjaan belum termuat.',
             style: theme.textTheme.bodyLarge
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
@@ -115,7 +157,7 @@ class _StaffHome extends StatelessWidget {
           const SizedBox(height: AppSpacing.x8),
           Row(
             children: [
-              const Expanded(child: SectionHeading(title: 'Pengajuan terbaru')),
+              const Expanded(child: SectionHeading(title: 'Pesanan terbaru')),
               TextButton(
                 onPressed: () => onNavigate(MainTab.orders),
                 child: const Text('Lihat semua'),
@@ -124,8 +166,12 @@ class _StaffHome extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.x2),
           if (recent.isEmpty)
-            Text('Belum ada pengajuan servis.',
-                style: theme.textTheme.bodyMedium)
+            Text(
+              role == SerfixRole.technician
+                  ? 'Tugas dari admin akan muncul di sini.'
+                  : 'Pesanan dari pelanggan akan muncul di sini.',
+              style: theme.textTheme.bodyMedium,
+            )
           else
             for (final request in recent)
               Padding(
@@ -146,19 +192,42 @@ class _SummaryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Teknisi hanya menerima pesanan yang sudah ditugaskan kepadanya, jadi
+    // angka "menunggu konfirmasi" baginya selalu nol dan tidak ditampilkan.
+    final technician = role == SerfixRole.technician;
     final items = <(String, String, IconData)>[
+      technician
+          ? (
+              'Belum dimulai',
+              '${summary.assigned}',
+              Icons.event_available_outlined
+            )
+          : (
+              OrderStatusLabels.awaiting,
+              '${summary.requested}',
+              Icons.hourglass_top_rounded
+            ),
+      technician
+          ? (
+              'Menunggu persetujuan biaya',
+              '${summary.waitingApproval}',
+              Icons.request_quote_outlined
+            )
+          : (
+              OrderStatusLabels.assigned,
+              '${summary.assigned}',
+              Icons.event_available_outlined
+            ),
       (
-        'Menunggu Konfirmasi',
-        '${summary.requested}',
-        Icons.hourglass_top_rounded
+        OrderStatusLabels.working,
+        '${summary.inProgress}',
+        Icons.handyman_outlined
       ),
       (
-        'Teknisi Ditugaskan',
-        '${summary.assigned}',
-        Icons.event_available_outlined
+        OrderStatusLabels.completed,
+        '${summary.completed}',
+        Icons.task_alt_rounded
       ),
-      ('Sedang Dikerjakan', '${summary.inProgress}', Icons.handyman_outlined),
-      ('Selesai', '${summary.completed}', Icons.task_alt_rounded),
     ];
     if (role == SerfixRole.admin || role == SerfixRole.manager) {
       items
@@ -173,12 +242,12 @@ class _SummaryGrid extends StatelessWidget {
           Icons.inventory_2_outlined
         ))
         ..add((
-          'Bayar tertunda',
+          'Pembayaran perlu dicek',
           '${summary.pendingPayments}',
           Icons.payments_outlined
         ))
         ..add((
-          'Klaim garansi',
+          'Klaim perlu dijawab',
           '${summary.pendingWarrantyClaims}',
           Icons.verified_user_outlined
         ));
@@ -230,9 +299,14 @@ class _SummaryCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(value,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w800)),
-                    Text(title, style: Theme.of(context).textTheme.bodySmall),
+                        style: AppTypography.figures(
+                            Theme.of(context).textTheme.titleMedium)),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
                 ),
               ),
@@ -241,10 +315,3 @@ class _SummaryCard extends StatelessWidget {
         ),
       );
 }
-
-String _subtitle(SerfixRole role) => switch (role) {
-      SerfixRole.customer => 'Pantau layanan rumah dalam satu aplikasi.',
-      SerfixRole.technician => 'Lihat tugas, jadwal, dan detail work order.',
-      SerfixRole.admin => 'Kelola jadwal, teknisi, sparepart, dan pembayaran.',
-      SerfixRole.manager => 'Pantau operasional, biaya, dan klaim garansi.',
-    };

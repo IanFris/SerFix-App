@@ -6,6 +6,7 @@ import '../models/json_utils.dart';
 import '../models/serfix_models.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
+import '../services/friendly_error.dart';
 import '../services/push_service.dart';
 import '../services/session_service.dart';
 
@@ -44,7 +45,7 @@ enum PushStatus {
 /// State utama SerFix: data yang tampil, pemuatan ([refresh]), dan cache
 /// offline. Aksi lainnya ada di extension pada folder `serfix/`:
 /// [SerfixRealtime] (polling), [SerfixPush] (FCM), [SerfixRequestActions]
-/// (alur pengajuan), [SerfixAccountActions] (akun pelanggan), dan
+/// (alur pesanan), [SerfixAccountActions] (akun pelanggan), dan
 /// [SerfixOperations] (operasional staf).
 class SerfixProvider extends ChangeNotifier {
   SerfixProvider({
@@ -91,6 +92,8 @@ class SerfixProvider extends ChangeNotifier {
   bool _isLoading = false;
 
   String? _errorMessage;
+
+  bool _sessionExpired = false;
 
   // --- Sinkronisasi real-time (polling) ---
   Timer? _pollTimer;
@@ -139,7 +142,7 @@ class SerfixProvider extends ChangeNotifier {
 
   List<SerfixRequest> get requests => List.unmodifiable(_requests);
 
-  /// Masih ada pengajuan lebih lama di server yang belum dimuat.
+  /// Masih ada pesanan lebih lama di server yang belum dimuat.
   bool get hasMoreRequests => _hasMoreRequests;
   bool get isLoadingMoreRequests => _loadingMoreRequests;
 
@@ -167,6 +170,10 @@ class SerfixProvider extends ChangeNotifier {
 
   String? get errorMessage => _errorMessage;
 
+  /// Server sudah menolak sesi ini. Data tidak akan bisa diperbarui sampai
+  /// pengguna masuk lagi, jadi "Coba lagi" tidak menolong.
+  bool get sessionExpired => _sessionExpired;
+
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
   /// Jumlah notifikasi belum dibaca (dari server bila tersedia).
@@ -192,6 +199,7 @@ class SerfixProvider extends ChangeNotifier {
     _latestNotificationId = 0;
     _notificationsPrimed = false;
     _serverUnreadCount = null;
+    _sessionExpired = false;
     await refresh();
     if (!user.isGuest) {
       unawaited(_setupPush());
@@ -286,19 +294,32 @@ class SerfixProvider extends ChangeNotifier {
       _technicianReport = await technicianReportFuture;
       _assets = await assetsFuture;
       _errorMessage = null;
+      _sessionExpired = false;
       _lastSyncedAt = DateTime.now();
       _applyNotificationState(await syncStateFuture);
       await _saveCache();
     } catch (error) {
       // Refresh di latar belakang yang gagal tidak mengganti data yang tampil.
       if (silent) rethrow;
-      _errorMessage = await _restoreCache()
-          ? 'Mode offline: menampilkan data terakhir yang tersimpan.'
-          : error.toString();
+      _sessionExpired = error is ApiException && error.statusCode == 401;
+      _errorMessage =
+          _refreshErrorMessage(error, showingSaved: await _restoreCache());
     } finally {
       if (!silent) _isLoading = false;
       _notify();
     }
+  }
+
+  /// "Offline" hanya disebut bila koneksinya memang gagal; penolakan dari
+  /// server dijelaskan apa adanya.
+  static String _refreshErrorMessage(Object error,
+      {required bool showingSaved}) {
+    if (!showingSaved) return friendlyError(error);
+    return error is ConnectionException
+        ? 'Anda sedang offline. Yang tampil adalah data terakhir yang '
+            'tersimpan di HP ini.'
+        : '${friendlyError(error)} Untuk sementara, yang tampil adalah data '
+            'terakhir yang tersimpan.';
   }
 
   Future<void> _saveCache() => SessionService.saveSerfixCache({
@@ -330,7 +351,7 @@ class SerfixProvider extends ChangeNotifier {
     return true;
   }
 
-  /// Mengambil [count] pengajuan terbaru. Server membatasi 100 per request,
+  /// Mengambil [count] pesanan terbaru. Server membatasi 100 per request,
   /// jadi jendela yang lebih besar diambil dalam beberapa request paralel.
   Future<List<SerfixRequest>> _fetchRequestWindow(int count) async {
     const maxPerCall = 100;

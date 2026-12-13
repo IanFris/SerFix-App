@@ -20,8 +20,10 @@ class AssignmentDialog extends StatefulWidget {
 class _AssignmentDialogState extends State<AssignmentDialog> {
   late DateTime _scheduledAt;
   late Future<List<SerfixTechnician>> _technicians;
-  int? _technicianId;
+  SerfixTechnician? _technician;
   bool _saving = false;
+
+  bool get _isPast => !_scheduledAt.isAfter(DateTime.now());
 
   @override
   void initState() {
@@ -46,13 +48,16 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${widget.request.service} · ${widget.request.area}',
+                joinFacts([widget.request.service, widget.request.area]),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Jadwal'),
-                subtitle: Text(formatDateTime(_scheduledAt)),
+                subtitle: Text(_isPast
+                    ? '${friendlySchedule(_scheduledAt)}. Sudah lewat, pilih '
+                        'waktu baru.'
+                    : friendlySchedule(_scheduledAt)),
                 trailing: const Icon(Icons.edit_calendar_outlined),
                 onTap: _pickSchedule,
               ),
@@ -73,8 +78,7 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Teknisi belum dapat dimuat. Periksa koneksi lalu '
-                          'coba lagi.',
+                          friendlyError(snapshot.error!),
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                         TextButton.icon(
@@ -87,9 +91,10 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
                   }
                   final available = snapshot.data ?? [];
                   if (available.isEmpty) {
-                    return const Text(
-                      'Tidak ada teknisi sesuai keahlian dan area pada jadwal '
-                      'ini. Pilih waktu lain atau hubungi SerFix.',
+                    return Text(
+                      'Belum ada teknisi ${widget.request.service} di '
+                      '${widget.request.area} yang kosong pada waktu ini. '
+                      'Coba ganti jadwalnya.',
                     );
                   }
                   return ConstrainedBox(
@@ -103,10 +108,8 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
                         final technician = available[index];
                         return _TechnicianOptionCard(
                           technician: technician,
-                          selected: _technicianId == technician.id,
-                          onTap: () => setState(
-                            () => _technicianId = technician.id,
-                          ),
+                          selected: _technician?.id == technician.id,
+                          onTap: () => setState(() => _technician = technician),
                         );
                       },
                     ),
@@ -122,8 +125,9 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
             child: const Text('Batal'),
           ),
           FilledButton(
-            onPressed: _saving || _technicianId == null ? null : _assign,
-            child: Text(_saving ? 'Menyimpan...' : 'Konfirmasi'),
+            onPressed:
+                _saving || _isPast || _technician == null ? null : _assign,
+            child: Text(_saving ? 'Menugaskan...' : 'Tugaskan'),
           ),
         ],
       );
@@ -134,33 +138,43 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
       context: context,
       initialDate: _scheduledAt.isBefore(now) ? now : _scheduledAt,
       firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(now.year + 1),
+      lastDate: DateTime(now.year + 1, now.month, now.day),
+      helpText: 'Tanggal servis',
     );
     if (!mounted || date == null) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_scheduledAt),
+      helpText: 'Jam servis',
     );
     if (!mounted || time == null) return;
     setState(() {
       _scheduledAt =
           DateTime(date.year, date.month, date.day, time.hour, time.minute);
-      _technicianId = null;
+      _technician = null;
       _loadTechnicians();
     });
   }
 
   Future<void> _assign() async {
+    final technician = _technician;
+    if (technician == null) return;
     setState(() => _saving = true);
     try {
       await context.read<SerfixProvider>().assignRequest(
             requestId: widget.request.id,
-            technicianId: _technicianId!,
+            technicianId: technician.id,
             scheduledAt: _scheduledAt,
           );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      showSerfixMessage(
+        context,
+        '${technician.name} ditugaskan untuk '
+        '${friendlySchedule(_scheduledAt)}.',
+      );
+      Navigator.pop(context);
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      if (mounted) showSerfixError(context, error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -187,7 +201,9 @@ class _TechnicianOptionCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${technician.name}, ${technician.area}, ${technician.skills}',
+      label: [technician.name, technician.area, technician.skills]
+          .where((part) => part.isNotEmpty)
+          .join(', '),
       child: Material(
         color: selected
             ? accent.withValues(alpha: 0.08)

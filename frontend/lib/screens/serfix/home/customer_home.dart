@@ -23,6 +23,13 @@ String timeGreeting(DateTime now) => switch (now.hour) {
       _ => 'Selamat malam',
     };
 
+/// "Selamat pagi, Rina", atau tanpa nama bila namanya belum diketahui.
+String greetingFor(User? user, {DateTime? now}) {
+  final greeting = timeGreeting(now ?? DateTime.now());
+  final firstName = (user?.name ?? '').trim().split(RegExp(r'\s+')).first;
+  return firstName.isEmpty ? greeting : '$greeting, $firstName';
+}
+
 /// Beranda pelanggan: isinya mengikuti keadaan pelanggan, bukan promosi.
 ///
 /// 1. Pesanan yang perlu diperhatikan (setujui biaya, bayar, teknisi datang).
@@ -64,7 +71,6 @@ class CustomerHome extends StatelessWidget {
                 request.status == ServiceRequestStatus.cancelled))
           request,
     ];
-    final firstName = (user?.name ?? '').trim().split(RegExp(r'\s+')).first;
     void openOrders() => onNavigate(MainTab.orders);
 
     return RefreshIndicator(
@@ -73,19 +79,16 @@ class CustomerHome extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.x4, AppSpacing.x4, AppSpacing.x4, AppSpacing.x12),
         children: [
-          Text(
-            firstName.isEmpty
-                ? timeGreeting(DateTime.now())
-                : '${timeGreeting(DateTime.now())}, $firstName',
-            style: theme.textTheme.headlineSmall,
-          ),
+          Text(greetingFor(user), style: theme.textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.x1),
           Text(
-            urgent != null && orderStatusOf(urgent).needsAction
-                ? 'Ada pesanan yang menunggu keputusan Anda.'
-                : running > 0
-                    ? '$running servis sedang berjalan.'
-                    : 'Ada yang perlu dibetulkan di rumah hari ini?',
+            urgent != null && urgent.awaitsApproval
+                ? 'Ada biaya yang perlu Anda setujui.'
+                : urgent != null && urgent.awaitsPayment
+                    ? 'Ada servis yang tinggal dibayar.'
+                    : running > 0
+                        ? '$running pesanan sedang berjalan.'
+                        : 'Ada yang perlu dibetulkan di rumah hari ini?',
             style: theme.textTheme.bodyLarge
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
@@ -96,8 +99,10 @@ class CustomerHome extends StatelessWidget {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
+                  // Sejajar dengan tepi kartu, tidak menjorok.
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
                   onPressed: openOrders,
-                  child: Text('$otherRunning servis lain sedang berjalan'),
+                  child: Text('$otherRunning pesanan lain sedang berjalan'),
                 ),
               ),
           ],
@@ -140,7 +145,7 @@ class CustomerHome extends StatelessWidget {
           _GroupedList(children: [
             _RowTile(
               icon: Icons.chat_bubble_outline,
-              title: 'Percakapan dengan teknisi',
+              title: 'Chat dengan teknisi',
               onTap: () => openConversations(context),
             ),
             _RowTile(
@@ -214,7 +219,7 @@ class _ServiceMenu extends StatelessWidget {
             'Mulai ${formatRupiah(category.baseFee)}',
             '± ${formatServiceDuration(category.durationMinutes)}',
             if (category.warrantyMonths > 0)
-              'garansi ${category.warrantyMonths} bln',
+              'garansi\u00A0${category.warrantyMonths}\u00A0bln',
           ].join(' · '),
           subtitleStyle: AppTypography.figures(theme.textTheme.bodySmall),
           onTap: () => showRequestForm(context, initialCategoryId: category.id),
@@ -248,8 +253,7 @@ class _DeviceList extends StatelessWidget {
                 .where((part) => part.trim().isNotEmpty)
                 .join(' '),
             final next when !next.isAfter(today) => 'Sudah waktunya servis',
-            final next => 'Servis berikutnya ${next.day} '
-                '${bookingMonthNames[next.month - 1]} ${next.year}',
+            final next => 'Servis berikutnya ${formatDate(next)}',
           },
           trailing: TextButton(
             onPressed: () => showRequestForm(
@@ -277,7 +281,7 @@ class _HistoryList extends StatelessWidget {
     return _GroupedList(children: [
       for (final request in requests)
         _RowTile(
-          icon: serviceIcon(request.service),
+          icon: categoryIcon(request.service),
           title: request.device.isEmpty ? request.service : request.device,
           subtitle: '${formatDate(request.scheduledAt)} · '
               '${orderStatusOf(request).label}',

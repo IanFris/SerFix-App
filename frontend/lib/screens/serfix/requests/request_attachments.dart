@@ -8,237 +8,312 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
 
-Future<void> openRequestAttachments(BuildContext context,
-    SerfixProvider provider, SerfixRequest request) async {
-  String selectedKind =
-      provider.role == SerfixRole.customer ? 'damage' : 'repair';
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => StatefulBuilder(
-      builder: (sheetContext, setSheetState) {
-        final files = Future<List<RequestAttachment>>(
-            () => provider.getAttachments(request.id));
-        Future<void> uploadPickedImage(ImageSource source) async {
+/// Batas ukuran foto di server (api/enhancements, action=attachment).
+const _maxUploadBytes = 5 * 1024 * 1024;
+
+/// Jenis foto yang bisa dipilih sebelum mengirim.
+const _photoKinds = {
+  'damage': 'Foto kerusakan',
+  'repair': 'Foto hasil perbaikan',
+  'payment': 'Bukti pembayaran',
+  'other': 'Foto lain',
+};
+
+String _kindLabel(String kind) =>
+    kind == 'signature' ? 'Tanda tangan' : _photoKinds[kind] ?? 'Foto lain';
+
+Future<void> openRequestAttachments(
+  BuildContext context,
+  SerfixProvider provider,
+  SerfixRequest request,
+) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AttachmentsSheet(provider: provider, request: request),
+    );
+
+class _AttachmentsSheet extends StatefulWidget {
+  const _AttachmentsSheet({required this.provider, required this.request});
+
+  final SerfixProvider provider;
+  final SerfixRequest request;
+
+  @override
+  State<_AttachmentsSheet> createState() => _AttachmentsSheetState();
+}
+
+class _AttachmentsSheetState extends State<_AttachmentsSheet> {
+  late Future<List<RequestAttachment>> _files = _fetch();
+  late String _kind = _initialKind;
+  bool _uploading = false;
+
+  /// Jenis yang paling mungkin dikirim sesuai peran dan tahap pesanan.
+  String get _initialKind => widget.provider.role != SerfixRole.customer
+      ? 'repair'
+      : widget.request.status == ServiceRequestStatus.completed
+          ? 'payment'
+          : 'damage';
+
+  Future<List<RequestAttachment>> _fetch() =>
+      widget.provider.getAttachments(widget.request.id);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Foto & bukti', style: theme.textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.x3),
+            Flexible(
+              child: FutureBuilder<List<RequestAttachment>>(
+                future: _files,
+                builder: (_, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.all(AppSpacing.x5),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(friendlyError(snapshot.error!)),
+                        TextButton(
+                          onPressed: () => setState(() => _files = _fetch()),
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    );
+                  }
+                  final files = snapshot.data ?? [];
+                  if (files.isEmpty) {
+                    return const Text('Belum ada foto untuk pesanan ini.');
+                  }
+                  return ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final file in files) _AttachmentTile(file: file),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: AppSpacing.x4),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _kind,
+              decoration:
+                  const InputDecoration(labelText: 'Foto yang mau dikirim'),
+              items: [
+                for (final MapEntry(:key, :value) in _photoKinds.entries)
+                  DropdownMenuItem(value: key, child: Text(value)),
+              ],
+              onChanged: (value) => setState(() => _kind = value ?? 'other'),
+            ),
+            const SizedBox(height: AppSpacing.x3),
+            if (_uploading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.x3),
+                child: Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: AppSpacing.x3),
+                    Text('Mengirim...'),
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: AppSpacing.x2,
+                runSpacing: AppSpacing.x2,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _sendPhoto(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Ambil foto'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _sendPhoto(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Pilih dari galeri'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _sendSignature,
+                    icon: const Icon(Icons.draw_outlined),
+                    label: const Text('Tanda tangan'),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendPhoto(ImageSource source) => _send(
+        kind: _kind,
+        success: 'Foto terkirim.',
+        pick: () async {
           final picked = await ImagePicker()
               .pickImage(source: source, imageQuality: 85, maxWidth: 1600);
-          if (picked == null) return;
-          final bytes = await picked.readAsBytes();
-          await provider.uploadAttachment(
-            requestId: request.id,
-            kind: selectedKind,
-            fileName: picked.name,
-            base64: base64Encode(bytes),
-          );
-          setSheetState(() {});
-          if (sheetContext.mounted) {
-            showSerfixMessage(sheetContext, 'Lampiran berhasil diunggah.');
-          }
-        }
+          return picked == null
+              ? null
+              : (picked.name, await picked.readAsBytes());
+        },
+      );
 
-        Future<void> uploadSignature() async {
-          final bytes = await _openSignaturePad(sheetContext);
-          if (bytes == null) return;
-          await provider.uploadAttachment(
-            requestId: request.id,
-            kind: 'signature',
-            fileName: 'signature-${request.id}.png',
-            base64: base64Encode(bytes),
-          );
-          setSheetState(() {});
-          if (sheetContext.mounted) {
-            showSerfixMessage(sheetContext, 'Tanda tangan berhasil disimpan.');
-          }
-        }
+  Future<void> _sendSignature() => _send(
+        kind: 'signature',
+        success: 'Tanda tangan tersimpan.',
+        pick: () async {
+          final bytes = await _openSignaturePad(context);
+          return bytes == null
+              ? null
+              : ('tanda-tangan-${widget.request.id}.png', bytes);
+        },
+      );
 
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Lampiran bukti servis',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                FutureBuilder<List<RequestAttachment>>(
-                  future: files,
-                  builder: (_, snapshot) {
-                    if (!snapshot.hasData) {
-                      return const Padding(
-                        padding: EdgeInsets.all(18),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    if (snapshot.data!.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text('Belum ada lampiran.'),
-                      );
-                    }
-                    return SizedBox(
-                      height: 220,
-                      child: ListView(
-                        children: snapshot.data!.map((item) {
-                          final path = item.filePath;
-                          final imageUrl = path.isEmpty
-                              ? ''
-                              : '${ApiConstants.baseUrl}/$path';
-                          final isImage = item.isImage;
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: isImage && imageUrl.isNotEmpty
-                                ? ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Image.network(
-                                      imageUrl,
-                                      width: 48,
-                                      height: 48,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) =>
-                                          const Icon(Icons.image_outlined),
-                                    ),
-                                  )
-                                : Icon(item.isSignature
-                                    ? Icons.draw_outlined
-                                    : Icons.attach_file),
-                            title: Text(item.fileName),
-                            subtitle: Text(
-                                '${_attachmentKindLabel(item.kind)} · ${item.uploaderName}'),
-                            trailing: isImage && imageUrl.isNotEmpty
-                                ? const Icon(Icons.zoom_in)
-                                : null,
-                            onTap: isImage && imageUrl.isNotEmpty
-                                ? () => _previewImage(
-                                      sheetContext,
-                                      imageUrl,
-                                      item.fileName.isEmpty
-                                          ? 'Lampiran'
-                                          : item.fileName,
-                                    )
-                                : null,
-                          );
-                        }).toList(),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedKind,
-                  decoration: const InputDecoration(labelText: 'Jenis bukti'),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'damage', child: Text('Foto kerusakan')),
-                    DropdownMenuItem(
-                        value: 'repair', child: Text('Foto hasil perbaikan')),
-                    DropdownMenuItem(
-                        value: 'payment', child: Text('Bukti pembayaran')),
-                    DropdownMenuItem(value: 'other', child: Text('Lainnya')),
-                  ],
-                  onChanged: (value) =>
-                      setSheetState(() => selectedKind = value ?? 'other'),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: () => runWithFeedback(sheetContext,
-                          () => uploadPickedImage(ImageSource.camera)),
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Kamera'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => runWithFeedback(sheetContext,
-                          () => uploadPickedImage(ImageSource.gallery)),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Galeri'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          runWithFeedback(sheetContext, uploadSignature),
-                      icon: const Icon(Icons.draw_outlined),
-                      label: const Text('Tanda tangan'),
-                    ),
-                  ],
+  /// Mengirim berkas dari [pick]. Bila pengguna batal memilih, tidak terjadi
+  /// apa-apa dan tidak ada pesan "terkirim".
+  Future<void> _send({
+    required String kind,
+    required String success,
+    required Future<(String, Uint8List)?> Function() pick,
+  }) async {
+    try {
+      final file = await pick();
+      if (file == null || !mounted) return;
+      final (name, bytes) = file;
+      if (bytes.length > _maxUploadBytes) {
+        showSerfixMessage(
+            context, 'Fotonya lebih dari 5 MB. Pilih foto yang lebih kecil.',
+            error: true);
+        return;
+      }
+      setState(() => _uploading = true);
+      await widget.provider.uploadAttachment(
+        requestId: widget.request.id,
+        kind: kind,
+        fileName: name,
+        base64: base64Encode(bytes),
+      );
+      if (!mounted) return;
+      setState(() => _files = _fetch());
+      showSerfixMessage(context, success);
+    } catch (error) {
+      if (mounted) showSerfixError(context, error);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+}
+
+class _AttachmentTile extends StatelessWidget {
+  const _AttachmentTile({required this.file});
+
+  final RequestAttachment file;
+
+  @override
+  Widget build(BuildContext context) {
+    final createdAt = file.createdAt;
+    final hasImage = file.isImage && file.filePath.isNotEmpty;
+    final url = '${ApiConstants.baseUrl}/${file.filePath}';
+    final label = _kindLabel(file.kind);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: hasImage
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              child: Image.network(
+                url,
+                width: 48,
+                height: 48,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    const Icon(Icons.broken_image_outlined),
+              ),
+            )
+          : Icon(file.isSignature ? Icons.draw_outlined : Icons.attach_file),
+      title: Text(label),
+      subtitle: Text(joinFacts([
+        if (file.uploaderName.isNotEmpty) 'Dari ${file.uploaderName}',
+        if (createdAt != null) formatDateTime(createdAt.toLocal()),
+      ])),
+      trailing: hasImage ? const Icon(Icons.zoom_in) : null,
+      onTap:
+          hasImage ? () => unawaited(_previewImage(context, url, label)) : null,
+    );
+  }
+}
+
+Future<void> _previewImage(BuildContext context, String url, String title) =>
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppBar(
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              automaticallyImplyLeading: false,
+              actions: [
+                IconButton(
+                  tooltip: 'Tutup',
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-          ),
-        );
-      },
-    ),
-  );
-}
-
-String _attachmentKindLabel(String? kind) => switch (kind) {
-      'damage' => 'Kerusakan',
-      'repair' => 'Perbaikan',
-      'payment' => 'Bukti bayar',
-      'signature' => 'Tanda tangan',
-      _ => 'Lainnya',
-    };
-
-Future<void> _previewImage(
-    BuildContext context, String url, String title) async {
-  await showDialog<void>(
-    context: context,
-    builder: (dialogContext) => Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppBar(
-            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            automaticallyImplyLeading: false,
-            actions: [
-              IconButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 460),
-            child: InteractiveViewer(
-              child: Image.network(
-                url,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Text('Gambar tidak dapat dimuat.'),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 460),
+              child: InteractiveViewer(
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Padding(
+                    padding: EdgeInsets.all(AppSpacing.x8),
+                    child: Text('Fotonya tidak bisa dibuka. Cek internet Anda, '
+                        'lalu coba lagi.'),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
 
 Future<Uint8List?> _openSignaturePad(BuildContext context) async {
+  const size = Size(320, 220);
   final strokes = <List<Offset>>[];
   return showDialog<Uint8List>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setState) => AlertDialog(
-        title: const Text('Tanda tangan serah-terima'),
-        content: SizedBox(
-          width: 320,
-          height: 220,
+        title: const Text('Tanda tangan serah terima'),
+        content: SizedBox.fromSize(
+          size: size,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               border: Border.all(color: AppColors.neutral300),
             ),
             child: GestureDetector(
@@ -251,35 +326,32 @@ Future<Uint8List?> _openSignaturePad(BuildContext context) async {
               }),
               child: CustomPaint(
                 painter: _SignaturePainter(strokes),
-                size: const Size(320, 220),
+                size: size,
               ),
             ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => setState(() => strokes.clear()),
-            child: const Text('Hapus'),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Kembali'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
+            onPressed: strokes.isEmpty ? null : () => setState(strokes.clear),
+            child: const Text('Ulangi'),
           ),
           FilledButton(
             onPressed: strokes.isEmpty
                 ? null
                 : () async {
                     final recorder = ui.PictureRecorder();
-                    final canvas =
-                        Canvas(recorder, const Rect.fromLTWH(0, 0, 320, 220));
+                    final canvas = Canvas(recorder, Offset.zero & size);
                     canvas.drawRect(
-                      const Rect.fromLTWH(0, 0, 320, 220),
-                      Paint()..color = Colors.white,
-                    );
-                    _SignaturePainter(strokes)
-                        .paint(canvas, const Size(320, 220));
-                    final image =
-                        await recorder.endRecording().toImage(320, 220);
+                        Offset.zero & size, Paint()..color = Colors.white);
+                    _SignaturePainter(strokes).paint(canvas, size);
+                    final image = await recorder
+                        .endRecording()
+                        .toImage(size.width.toInt(), size.height.toInt());
                     final data =
                         await image.toByteData(format: ui.ImageByteFormat.png);
                     if (dialogContext.mounted) {

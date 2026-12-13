@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../helpers/format.php';
 require_once __DIR__ . '/../helpers/notifications.php';
 require_once __DIR__ . '/../helpers/rewards.php';
 
@@ -125,11 +126,14 @@ try {
                         (float)$paymentRow['amount']
                     );
                 }
+                $amountText = formatRupiah((float)$paymentRow['amount']);
                 notifyUsers($db, [(int)$paymentRow['customer_id']], (int)$paymentRow['service_request_id'],
-                    $status === 'paid' ? 'Pembayaran diterima' : 'Pembayaran gagal',
+                    $status === 'paid' ? 'Pembayaran diterima' : 'Pembayaran belum berhasil',
                     $status === 'paid'
-                        ? 'Pembayaran Anda telah diterima.'
-                        : 'Pembayaran ditolak atau tidak berhasil.',
+                        ? sprintf('%s untuk pesanan #%d sudah kami terima. Terima kasih.', $amountText,
+                            (int)$paymentRow['service_request_id'])
+                        : sprintf('%s untuk pesanan #%d belum masuk. Buka pesanannya untuk membayar lagi.',
+                            $amountText, (int)$paymentRow['service_request_id']),
                     'payment');
             }
         }

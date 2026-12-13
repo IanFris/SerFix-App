@@ -30,7 +30,7 @@ function createUserSession(PDO $db, int $userId): string {
 function requireAuthenticatedUser(PDO $db): int {
     $token = getBearerToken();
     if ($token === null) {
-        sendResponse("error", "Autentikasi diperlukan.", null, 401);
+        sendResponse("error", "Silakan masuk dulu.", null, 401);
     }
 
     $stmt = $db->prepare(
@@ -43,7 +43,7 @@ function requireAuthenticatedUser(PDO $db): int {
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($user === false) {
-        sendResponse("error", "Sesi tidak valid atau telah kedaluwarsa. Silakan login kembali.", null, 401);
+        sendResponse("error", "Sesi Anda sudah berakhir. Silakan masuk lagi.", null, 401);
     }
 
     $GLOBALS['authenticated_user'] = [
@@ -59,7 +59,7 @@ function requireUserRole(PDO $db, array $roles): array {
     requireAuthenticatedUser($db);
     $user = $GLOBALS['authenticated_user'] ?? null;
     if (!is_array($user) || !in_array($user['role'], $roles, true)) {
-        sendResponse("error", "Anda tidak memiliki izin untuk melakukan tindakan ini.", null, 403);
+        sendResponse("error", "Akun Anda tidak punya izin untuk ini.", null, 403);
     }
 
     return $user;

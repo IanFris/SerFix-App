@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../providers/serfix_provider.dart';
+import '../screens/serfix/requests/booking/booking_schedule.dart'
+    show bookingMonthNames;
+import '../screens/serfix/serfix_helpers.dart';
 import 'serfix_components.dart';
 
 /// Profil teknisi untuk membangun kepercayaan (PRD 7.2-C, FR-03, FR-10):
@@ -69,14 +72,16 @@ class _TechnicianProfileBodyState extends State<_TechnicianProfileBody> {
             ],
           );
         }
-        if (snapshot.hasError || snapshot.data == null) {
+        final data = snapshot.data;
+        if (data == null) {
           return ListView(
             controller: widget.controller,
             padding: const EdgeInsets.all(AppSpacing.x4),
             children: [
               SerfixEmptyState(
-                title: 'Profil belum dapat dimuat',
-                message: 'Periksa koneksi Anda, lalu coba lagi.',
+                title: 'Profil teknisi belum bisa dimuat',
+                message: friendlyError(
+                    snapshot.error ?? const FormatException('profil kosong')),
                 actionLabel: 'Coba lagi',
                 onAction: () => setState(() => _future = widget.load()),
               ),
@@ -84,7 +89,7 @@ class _TechnicianProfileBodyState extends State<_TechnicianProfileBody> {
           );
         }
         return _ProfileContent(
-            data: snapshot.data!,
+            data: data,
             fallbackName: widget.fallbackName,
             controller: widget.controller);
       },
@@ -121,16 +126,7 @@ class _ProfileContent extends StatelessWidget {
       children: [
         Row(
           children: [
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              foregroundColor: theme.colorScheme.onPrimaryContainer,
-              child: Text(
-                name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                style:
-                    const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-              ),
-            ),
+            SerfixAvatar(name: name, radius: 30),
             const SizedBox(width: AppSpacing.x3),
             Expanded(
               child: Column(
@@ -166,14 +162,14 @@ class _ProfileContent extends StatelessWidget {
           children: [
             Expanded(
               child: _Stat(
-                value: rating == null ? '–' : rating.toStringAsFixed(1),
+                value: rating == null ? '–' : formatRating(rating),
                 label: reviewCount == 0
                     ? 'Belum ada ulasan'
                     : '$reviewCount ulasan',
                 icon: Icons.star_rounded,
                 semantics: rating == null
                     ? 'Belum ada ulasan'
-                    : 'Rating ${rating.toStringAsFixed(1)} dari 5, '
+                    : 'Rating ${formatRating(rating)} dari 5, '
                         '$reviewCount ulasan',
               ),
             ),
@@ -206,18 +202,20 @@ class _ProfileContent extends StatelessWidget {
         ],
         const SizedBox(height: AppSpacing.x3),
         Text(
-          [
+          joinFacts([
             if (data.serviceArea?.isNotEmpty == true)
               'Area ${data.serviceArea}',
-            if (joined != null) 'Bergabung ${_monthYear(joined)}',
-          ].join(' · '),
+            if (joined != null)
+              'Di SerFix sejak ${bookingMonthNames[joined.month - 1]} '
+                  '${joined.year}',
+          ]),
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: AppSpacing.x6),
         Text('Ulasan terbaru', style: theme.textTheme.titleSmall),
         const SizedBox(height: AppSpacing.x2),
         if (reviews.isEmpty)
-          Text('Teknisi ini belum menerima ulasan.',
+          Text('Belum ada ulasan untuk teknisi ini.',
               style: theme.textTheme.bodyMedium)
         else
           for (final review in reviews) _ReviewTile(review: review),
@@ -287,7 +285,7 @@ class _ReviewTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.x3),
       child: Semantics(
         label: '$author memberi $rating dari 5 bintang'
-            '${date == null ? '' : ', ${_dayMonthYear(date)}'}. '
+            '${date == null ? '' : ', ${formatDate(date)}'}. '
             '${text.isEmpty ? 'Tanpa komentar.' : text}',
         excludeSemantics: true,
         child: Column(
@@ -301,11 +299,11 @@ class _ReviewTile extends StatelessWidget {
                           ? Icons.star_rounded
                           : Icons.star_border_rounded,
                       size: 16,
-                      color: AppColors.warning),
+                      color: AppColors.warningOn(theme.brightness)),
                 const SizedBox(width: AppSpacing.x2),
                 Expanded(
                   child: Text(
-                    '$author${date == null ? '' : ' · ${_dayMonthYear(date)}'}',
+                    joinFacts([author, if (date != null) formatDate(date)]),
                     style: theme.textTheme.labelMedium,
                   ),
                 ),
@@ -314,7 +312,7 @@ class _ReviewTile extends StatelessWidget {
             const SizedBox(height: 2),
             // Ulasan tanpa teks tetap ditampilkan (FR-10).
             Text(
-              text.isEmpty ? 'Memberi rating tanpa komentar.' : text,
+              text.isEmpty ? 'Tanpa komentar.' : text,
               style: text.isEmpty
                   ? theme.textTheme.bodySmall
                       ?.copyWith(fontStyle: FontStyle.italic)
@@ -326,13 +324,3 @@ class _ReviewTile extends StatelessWidget {
     );
   }
 }
-
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', //
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-];
-
-String _monthYear(DateTime date) => '${_months[date.month - 1]} ${date.year}';
-
-String _dayMonthYear(DateTime date) =>
-    '${date.day} ${_months[date.month - 1]} ${date.year}';

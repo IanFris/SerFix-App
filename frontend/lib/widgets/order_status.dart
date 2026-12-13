@@ -5,11 +5,24 @@ import '../models/serfix_models.dart';
 
 /// Satu set status pesanan untuk seluruh aplikasi (PRD FR-05).
 ///
-/// Alur utama: Menunggu Konfirmasi → Teknisi Ditugaskan → Dalam Perjalanan
-/// → Sedang Dikerjakan → Selesai. Dua keadaan di luar alur utama:
-/// "Perlu Persetujuan Biaya" (pelanggan harus bertindak) dan "Dibatalkan".
+/// Alur utama: Menunggu konfirmasi → Teknisi ditugaskan → Dalam perjalanan
+/// → Sedang dikerjakan → Selesai. Dua keadaan di luar alur utama:
+/// "Perlu persetujuan biaya" (pelanggan harus bertindak) dan "Dibatalkan".
 /// Status selalu tampil sebagai ikon + teks, tidak hanya warna (FR-07).
 enum OrderTone { pending, info, active, attention, success, muted }
+
+/// Nama status, dipakai bersama oleh badge, timeline, filter, dan ringkasan
+/// staf supaya tidak ada dua istilah untuk hal yang sama.
+abstract final class OrderStatusLabels {
+  static const awaiting = 'Menunggu konfirmasi';
+  static const approval = 'Perlu persetujuan biaya';
+  static const assigned = 'Teknisi ditugaskan';
+  static const onTheWay = 'Dalam perjalanan';
+  static const arrived = 'Teknisi sudah tiba';
+  static const working = 'Sedang dikerjakan';
+  static const completed = 'Selesai';
+  static const cancelled = 'Dibatalkan';
+}
 
 class OrderStatusInfo {
   const OrderStatusInfo({
@@ -42,30 +55,36 @@ class OrderTimelineStep {
 }
 
 const orderTimelineSteps = [
-  OrderTimelineStep('Menunggu Konfirmasi', Icons.hourglass_top_rounded),
-  OrderTimelineStep('Teknisi Ditugaskan', Icons.engineering_outlined),
-  OrderTimelineStep('Dalam Perjalanan', Icons.directions_car_outlined),
-  OrderTimelineStep('Sedang Dikerjakan', Icons.handyman_outlined),
-  OrderTimelineStep('Selesai', Icons.task_alt_rounded),
+  OrderTimelineStep(OrderStatusLabels.awaiting, Icons.hourglass_top_rounded),
+  OrderTimelineStep(OrderStatusLabels.assigned, Icons.engineering_outlined),
+  OrderTimelineStep(OrderStatusLabels.onTheWay, Icons.directions_car_outlined),
+  OrderTimelineStep(OrderStatusLabels.working, Icons.handyman_outlined),
+  OrderTimelineStep(OrderStatusLabels.completed, Icons.task_alt_rounded),
 ];
 
 /// Pilihan filter status yang memakai istilah yang sama dengan badge.
+/// "Teknisi sudah tiba" ikut kelompok "Dalam perjalanan".
 const orderStatusFilters = <String, String>{
-  'awaiting': 'Menunggu Konfirmasi',
-  'approval': 'Perlu Persetujuan Biaya',
-  'assigned': 'Teknisi Ditugaskan',
-  'onTheWay': 'Dalam Perjalanan',
-  'working': 'Sedang Dikerjakan',
-  'completed': 'Selesai',
-  'cancelled': 'Dibatalkan',
+  'awaiting': OrderStatusLabels.awaiting,
+  'approval': OrderStatusLabels.approval,
+  'assigned': OrderStatusLabels.assigned,
+  'onTheWay': OrderStatusLabels.onTheWay,
+  'working': OrderStatusLabels.working,
+  'completed': OrderStatusLabels.completed,
+  'cancelled': OrderStatusLabels.cancelled,
 };
 
 String orderStatusFilterKey(SerfixRequest request) {
   final info = orderStatusOf(request);
   if (info.tone == OrderTone.muted) return 'cancelled';
   if (info.tone == OrderTone.attention) return 'approval';
-  return const ['awaiting', 'assigned', 'onTheWay', 'working', 'completed']
-      [info.step];
+  return const [
+    'awaiting',
+    'assigned',
+    'onTheWay',
+    'working',
+    'completed'
+  ][info.step];
 }
 
 OrderStatusInfo orderStatusOf(
@@ -77,7 +96,7 @@ OrderStatusInfo orderStatusOf(
   switch (request.status) {
     case ServiceRequestStatus.cancelled:
       return const OrderStatusInfo(
-        label: 'Dibatalkan',
+        label: OrderStatusLabels.cancelled,
         description: 'Pesanan ini tidak dilanjutkan.',
         icon: Icons.cancel_outlined,
         tone: OrderTone.muted,
@@ -85,79 +104,97 @@ OrderStatusInfo orderStatusOf(
       );
     case ServiceRequestStatus.requested:
       return OrderStatusInfo(
-        label: 'Menunggu Konfirmasi',
+        label: OrderStatusLabels.awaiting,
         description: isCustomer
-            ? 'Kami sedang mencarikan teknisi yang sesuai dengan jadwal Anda.'
-            : 'Tugaskan teknisi yang sesuai area, keahlian, dan jadwal.',
+            ? 'Kami sedang mencari teknisi yang bisa datang di jadwal Anda.'
+            : 'Belum ada teknisi. Pilih yang area, keahlian, dan jadwalnya '
+                'cocok.',
         icon: Icons.hourglass_top_rounded,
         tone: OrderTone.pending,
         step: 0,
         needsAction: viewer == SerfixRole.admin,
       );
-    case ServiceRequestStatus.assigned ||
-          ServiceRequestStatus.waitingApproval
-        when !request.estimateApproved:
+    case ServiceRequestStatus.assigned || ServiceRequestStatus.waitingApproval
+        when request.awaitsApproval:
+      // Estimasi awal (belum mulai) atau perubahan di tengah pekerjaan.
+      final revised = request.status == ServiceRequestStatus.waitingApproval;
       return OrderStatusInfo(
-        label: 'Perlu Persetujuan Biaya',
+        label: OrderStatusLabels.approval,
         description: isCustomer
-            ? 'Tinjau estimasi biaya, lalu setujui agar pekerjaan dapat '
-                '${request.status == ServiceRequestStatus.waitingApproval ? 'dilanjutkan' : 'dimulai'}.'
-            : 'Menunggu pelanggan menyetujui estimasi biaya.',
+            ? revised
+                ? 'Biayanya berubah setelah diperiksa. Teknisi melanjutkan '
+                    'pekerjaan kalau Anda setuju.'
+                : 'Cek biayanya dulu. Teknisi baru mulai bekerja setelah '
+                    'Anda setuju.'
+            : 'Pelanggan belum menyetujui biayanya.',
         icon: Icons.request_quote_outlined,
         tone: OrderTone.attention,
-        step: request.status == ServiceRequestStatus.waitingApproval ? 3 : 1,
+        step: revised ? 3 : 1,
         needsAction: isCustomer,
       );
     case ServiceRequestStatus.assigned || ServiceRequestStatus.waitingApproval:
       final tracking = request.trackingStatus;
       if (tracking == 'heading' || tracking == 'arrived') {
+        final arrived = tracking == 'arrived';
         final eta = request.trackingEtaMinutes;
+        final place = isCustomer ? 'alamat Anda' : 'alamat pelanggan';
         return OrderStatusInfo(
-          label: 'Dalam Perjalanan',
-          description: tracking == 'arrived'
-              ? '$technician sudah tiba di lokasi.'
-              : '$technician sedang menuju lokasi'
-                  '${eta != null && eta > 0 ? ', perkiraan tiba $eta menit lagi.' : '.'}',
+          label:
+              arrived ? OrderStatusLabels.arrived : OrderStatusLabels.onTheWay,
+          description: arrived
+              ? '$technician sudah sampai di $place.'
+              : '$technician sedang menuju $place.'
+                  '${eta != null && eta > 0 ? ' Perkiraan perjalanan $eta menit.' : ''}',
           icon: Icons.directions_car_outlined,
           tone: OrderTone.active,
           step: 2,
         );
       }
       return OrderStatusInfo(
-        label: 'Teknisi Ditugaskan',
+        label: OrderStatusLabels.assigned,
         description: isCustomer
             ? '$technician akan datang sesuai jadwal.'
-            : 'Biaya sudah disetujui. Pekerjaan dapat dimulai sesuai jadwal.',
+            : 'Biaya sudah disetujui. Pekerjaan bisa dimulai sesuai jadwal.',
         icon: Icons.engineering_outlined,
         tone: OrderTone.info,
         step: 1,
       );
     case ServiceRequestStatus.inProgress:
       return OrderStatusInfo(
-        label: 'Sedang Dikerjakan',
+        label: OrderStatusLabels.working,
         description: isCustomer
             ? '$technician sedang mengerjakan servis Anda.'
-            : 'Lengkapi diagnosis dan pekerjaan sebelum menandai selesai.',
+            : 'Catat dulu hasil pemeriksaan dan pekerjaannya, baru tandai '
+                'selesai.',
         icon: Icons.handyman_outlined,
         tone: OrderTone.active,
         step: 3,
       );
     case ServiceRequestStatus.completed:
-      final paid = request.paymentStatus == 'paid';
-      final pending = request.paymentStatus == 'pending';
       return OrderStatusInfo(
-        label: 'Selesai',
-        description: paid
-            ? 'Servis selesai dan sudah dibayar.'
-            : pending
-                ? 'Servis selesai. Pembayaran sedang diverifikasi.'
-                : isCustomer
-                    ? 'Servis selesai. Silakan lakukan pembayaran.'
-                    : 'Servis selesai. Menunggu pembayaran pelanggan.',
+        label: OrderStatusLabels.completed,
+        description: switch ((request.paymentStatus, isCustomer)) {
+          ('paid', _) => 'Servis selesai dan sudah lunas.',
+          ('pending', true) =>
+            'Servis selesai. Pembayaran Anda sedang dicek admin.',
+          ('pending', false) =>
+            'Servis selesai. Pembayarannya menunggu dicek admin.',
+          ('rejected', true) =>
+            'Servis selesai, tetapi pembayaran sebelumnya ditolak. Silakan '
+                'bayar lagi.',
+          ('rejected', false) =>
+            'Servis selesai. Pembayaran ditolak, pelanggan perlu membayar '
+                'lagi.',
+          ('refunded', true) => 'Servis selesai. Pembayaran Anda dikembalikan.',
+          ('refunded', false) =>
+            'Servis selesai. Pembayaran pelanggan dikembalikan.',
+          (_, true) => 'Servis selesai. Tinggal pembayarannya.',
+          (_, false) => 'Servis selesai. Pelanggan belum membayar.',
+        },
         icon: Icons.task_alt_rounded,
         tone: OrderTone.success,
         step: 4,
-        needsAction: isCustomer && !paid && !pending,
+        needsAction: isCustomer && request.awaitsPayment,
       );
   }
 }
@@ -178,7 +215,8 @@ Color orderToneColor(OrderTone tone, Brightness brightness) {
     OrderTone.attention =>
       dark ? const Color(0xFFF4A27C) : const Color(0xFFA13F17),
     OrderTone.info => dark ? const Color(0xFF9CC7E8) : const Color(0xFF2E5A77),
-    OrderTone.active => dark ? const Color(0xFF7DD3C8) : const Color(0xFF1C6B65),
+    OrderTone.active =>
+      dark ? const Color(0xFF7DD3C8) : const Color(0xFF1C6B65),
     OrderTone.success =>
       dark ? const Color(0xFF7BC99A) : const Color(0xFF27704A),
     OrderTone.muted => dark ? const Color(0xFFC4B6A6) : const Color(0xFF6F6152),
@@ -245,8 +283,7 @@ class OrderTimeline extends StatelessWidget {
     if (status.step < 0) {
       return Row(
         children: [
-          Icon(status.icon,
-              color: orderToneColor(status.tone, brightness)),
+          Icon(status.icon, color: orderToneColor(status.tone, brightness)),
           const SizedBox(width: AppSpacing.x2),
           Expanded(child: Text(status.description)),
         ],
@@ -277,6 +314,7 @@ class OrderTimeline extends StatelessWidget {
                 ? doneColor
                 : theme.colorScheme.outlineVariant,
             currentLabel: status.label,
+            currentIcon: status.icon,
             currentDescription: status.description,
           ),
       ],
@@ -295,6 +333,7 @@ class _TimelineRow extends StatelessWidget {
     required this.color,
     required this.lineColor,
     required this.currentLabel,
+    required this.currentIcon,
     required this.currentDescription,
   });
 
@@ -305,14 +344,15 @@ class _TimelineRow extends StatelessWidget {
   final Color color;
   final Color lineColor;
   final String currentLabel;
+  final IconData currentIcon;
   final String currentDescription;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isCurrent = state == _StepState.current;
-    // Bila langkah saat ini punya label khusus (mis. Perlu Persetujuan Biaya),
-    // tampilkan label itu agar sama dengan badge.
+    // Langkah saat ini bisa punya label dan ikon sendiri (mis. Perlu
+    // persetujuan biaya): tampilkan itu agar sama dengan badge.
     final label = isCurrent ? currentLabel : step.label;
     final stateText = switch (state) {
       _StepState.done => 'selesai',
@@ -339,14 +379,13 @@ class _TimelineRow extends StatelessWidget {
                       color: state == _StepState.upcoming
                           ? theme.colorScheme.surfaceContainerHighest
                           : color.withValues(alpha: 0.14),
-                      border: isCurrent
-                          ? Border.all(color: color, width: 2)
-                          : null,
+                      border:
+                          isCurrent ? Border.all(color: color, width: 2) : null,
                     ),
                     child: Icon(
                       state == _StepState.done
                           ? Icons.check_rounded
-                          : (isCurrent ? _currentIcon(label) : step.icon),
+                          : (isCurrent ? currentIcon : step.icon),
                       size: 18,
                       color: color,
                     ),
@@ -365,8 +404,8 @@ class _TimelineRow extends StatelessWidget {
             const SizedBox(width: AppSpacing.x3),
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(
-                    top: 5, bottom: isLast ? 0 : AppSpacing.x4),
+                padding:
+                    EdgeInsets.only(top: 5, bottom: isLast ? 0 : AppSpacing.x4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -394,8 +433,4 @@ class _TimelineRow extends StatelessWidget {
       ),
     );
   }
-
-  IconData _currentIcon(String label) => label == 'Perlu Persetujuan Biaya'
-      ? Icons.request_quote_outlined
-      : step.icon;
 }

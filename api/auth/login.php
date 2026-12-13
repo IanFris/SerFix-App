@@ -12,7 +12,7 @@ $emailInput = $input['email'] ?? '';
 $passwordInput = $input['password'] ?? '';
 $otpInput = trim((string)($input['otp'] ?? ''));
 if (!is_string($emailInput) || !is_string($passwordInput)) {
-    sendResponse("error", "Email dan password harus berupa teks.", null, 400);
+    sendResponse("error", "Isi email dan password dulu.", null, 400);
 }
 $email = trim($emailInput);
 $password = trim($passwordInput);
@@ -51,7 +51,7 @@ function verifyTotp(string $secret, string $code, int $window = 1): bool
 }
 
 if (empty($email) || empty($password)) {
-    sendResponse("error", "Email dan password wajib diisi.", null, 400);
+    sendResponse("error", "Isi email dan password dulu.", null, 400);
 }
 
 $db = (new Database())->getConnection();
@@ -63,7 +63,7 @@ try {
                               AND successful=0 AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)');
     $failed->execute([':email' => $email, ':ip' => $ip]);
     if ((int)$failed->fetchColumn() >= 10) {
-        sendResponse("error", "Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.", null, 429);
+        sendResponse("error", "Terlalu banyak percobaan masuk yang salah. Coba lagi 15 menit lagi.", null, 429);
     }
 
     $stmt = $db->prepare("SELECT id, name, email, password_hash, role,
@@ -76,15 +76,22 @@ try {
         $db->prepare('INSERT INTO login_attempts (email,ip_address,successful)
                       VALUES (:email,:ip,0)')
            ->execute([':email' => $email, ':ip' => $ip]);
-        sendResponse("error", "Email atau password salah.", null, 401);
+        sendResponse("error", "Email atau password salah. Coba cek lagi.", null, 401);
     }
 
-    if ((int)$user['two_factor_enabled'] === 1 &&
-        !verifyTotp((string)$user['two_factor_secret'], $otpInput)) {
-        $db->prepare('INSERT INTO login_attempts (email,ip_address,successful)
-                      VALUES (:email,:ip,0)')
-           ->execute([':email' => $email, ':ip' => $ip]);
-        sendResponse("error", "Kode authenticator tidak valid.", null, 401);
+    if ((int)$user['two_factor_enabled'] === 1) {
+        // Passwordnya sudah benar; tinggal kode 6 angkanya. Aplikasi membuka
+        // kolom kode begitu pesannya menyebut "authenticator", jadi langkah
+        // ini belum dihitung sebagai percobaan gagal.
+        if ($otpInput === '') {
+            sendResponse("error", "Masukkan 6 angka dari aplikasi authenticator Anda.", null, 401);
+        }
+        if (!verifyTotp((string)$user['two_factor_secret'], $otpInput)) {
+            $db->prepare('INSERT INTO login_attempts (email,ip_address,successful)
+                          VALUES (:email,:ip,0)')
+               ->execute([':email' => $email, ':ip' => $ip]);
+            sendResponse("error", "Kode authenticator salah atau sudah berganti. Coba kode yang terbaru.", null, 401);
+        }
     }
 
     $db->prepare('INSERT INTO login_attempts (email,ip_address,successful)
@@ -102,6 +109,6 @@ try {
     ]);
 } catch (PDOException $e) {
     error_log($e->getMessage());
-    sendResponse("error", "Terjadi kesalahan pada server.", null, 500);
+    sendResponse("error", "Server SerFix sedang bermasalah. Coba lagi beberapa menit lagi.", null, 500);
 }
 ?>

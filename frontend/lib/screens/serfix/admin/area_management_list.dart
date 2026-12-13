@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
+import '../requests/booking/booking_schedule.dart';
 import '../serfix_helpers.dart';
+import '../widgets/form_dialog.dart';
 import '../widgets/serfix_common.dart';
 
 class AreaManagementList extends StatefulWidget {
@@ -17,6 +20,7 @@ class AreaManagementList extends StatefulWidget {
 class _AreaManagementListState extends State<AreaManagementList> {
   List<ServiceArea> _areas = [];
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -27,102 +31,50 @@ class _AreaManagementListState extends State<AreaManagementList> {
   Future<void> _load() async {
     try {
       final areas = await context.read<SerfixProvider>().getServiceAreas();
-      if (mounted) setState(() => _areas = areas);
+      if (mounted) {
+        setState(() {
+          _areas = areas;
+          _error = null;
+        });
+      }
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      if (mounted) setState(() => _error = friendlyError(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _edit({ServiceArea? area}) async {
-    final name = TextEditingController(text: area?.name ?? '');
-    final radius =
-        TextEditingController(text: area?.radiusKm.toString() ?? '10');
-    final fee = TextEditingController(
-        text: area == null ? '0' : _feeText(area.travelFee));
-    final opening = TextEditingController(text: area?.openingTime ?? '08:00');
-    final closing = TextEditingController(text: area?.closingTime ?? '17:00');
-    final days =
-        TextEditingController(text: area?.operatingDays ?? 'Senin-Sabtu');
-    final saved = await showDialog<bool>(
+    final provider = context.read<SerfixProvider>();
+    final form = await showDialog<_AreaForm>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(area == null ? 'Tambah area' : 'Ubah area'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: name,
-                  decoration:
-                      const InputDecoration(labelText: 'Nama kota/area')),
-              TextField(
-                  controller: radius,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Radius layanan (km)')),
-              TextField(
-                  controller: fee,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Biaya perjalanan')),
-              TextField(
-                  controller: opening,
-                  decoration:
-                      const InputDecoration(labelText: 'Jam buka (HH:mm)')),
-              TextField(
-                  controller: closing,
-                  decoration:
-                      const InputDecoration(labelText: 'Jam tutup (HH:mm)')),
-              TextField(
-                  controller: days,
-                  decoration:
-                      const InputDecoration(labelText: 'Hari operasional')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Simpan')),
-        ],
-      ),
+      builder: (_) => _AreaDialog(area: area),
     );
-    if (saved == true && mounted) {
-      final radiusKm = int.tryParse(radius.text);
-      final travelFee = double.tryParse(fee.text);
-      if (name.text.trim().isEmpty || radiusKm == null || travelFee == null) {
-        showSerfixMessage(context, 'Data area tidak valid.', error: true);
-      } else {
-        await runWithFeedback(
-          context,
-          () => context.read<SerfixProvider>().saveServiceArea(
-                id: area?.id,
-                name: name.text.trim(),
-                radiusKm: radiusKm,
-                travelFee: travelFee,
-                openingTime: opening.text.trim(),
-                closingTime: closing.text.trim(),
-                operatingDays: days.text.trim(),
-              ),
-        );
-        await _load();
-      }
-    }
-    name.dispose();
-    radius.dispose();
-    fee.dispose();
-    opening.dispose();
-    closing.dispose();
-    days.dispose();
+    if (form == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.saveServiceArea(
+        id: area?.id,
+        name: form.name,
+        radiusKm: form.radiusKm,
+        travelFee: form.travelFee,
+        openingTime: bookingSlotKey(form.opening),
+        closingTime: bookingSlotKey(form.closing),
+        operatingDays: [
+          for (final day in form.days.toList()..sort())
+            bookingFullDayNames[day - 1],
+        ].join(','),
+      ),
+      success: area == null
+          ? '${form.name} ditambahkan. Pelanggan sudah bisa memilihnya.'
+          : 'Perubahan ${form.name} tersimpan.',
+    );
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final error = _error;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -133,32 +85,179 @@ class _AreaManagementListState extends State<AreaManagementList> {
               children: [
                 const Expanded(child: SectionHeading(title: 'Area layanan')),
                 IconButton(
-                    tooltip: 'Tambah area',
-                    onPressed: () => _edit(),
-                    icon: const Icon(Icons.add_location_alt_outlined)),
+                  tooltip: 'Tambah area',
+                  onPressed: _edit,
+                  icon: const Icon(Icons.add),
+                ),
               ],
             ),
             if (_loading)
               const LinearProgressIndicator()
-            else if (_areas.isEmpty)
-              const Text('Belum ada area layanan.')
+            else if (error != null) ...[
+              Text(error),
+              const SizedBox(height: AppSpacing.x2),
+              OutlinedButton(onPressed: _load, child: const Text('Coba lagi')),
+            ] else if (_areas.isEmpty)
+              const Text('Belum ada area. Pelanggan baru bisa memesan setelah '
+                  'ada area layanan.')
             else
-              ..._areas.map((area) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.location_on_outlined),
-                    title: Text(area.name),
-                    subtitle: Text(
-                        '${area.radiusKm} km · ${area.openingTime}–${area.closingTime} · ${area.operatingDays}'),
-                    trailing: Text(formatRupiah(area.travelFee)),
-                    onTap: () => _edit(area: area),
-                  )),
+              for (final area in _areas)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: Text(area.name),
+                  subtitle: Text(joinFacts([
+                    '${operatingDaysLabel(area.operatingDays)}, '
+                        '${_time(area.openingTime)}–${_time(area.closingTime)}',
+                    'Radius ${area.radiusKm} km',
+                    if (area.travelFee > 0)
+                      'Biaya perjalanan ${formatRupiah(area.travelFee)}',
+                  ])),
+                  trailing: const Icon(Icons.edit_outlined, size: 18),
+                  onTap: () => _edit(area: area),
+                ),
           ],
         ),
       ),
     );
   }
+
+  static String _time(String value) =>
+      formatSlotTime(parseAreaTime(value, bookingDefaultOpening));
 }
 
-/// Biaya untuk kolom isian: tanpa ".0" bila bilangan bulat.
-String _feeText(double fee) =>
-    fee == fee.roundToDouble() ? fee.toStringAsFixed(0) : fee.toString();
+typedef _AreaForm = ({
+  String name,
+  int radiusKm,
+  double travelFee,
+  TimeOfDay opening,
+  TimeOfDay closing,
+  Set<int> days,
+});
+
+class _AreaDialog extends StatefulWidget {
+  const _AreaDialog({this.area});
+
+  final ServiceArea? area;
+
+  @override
+  State<_AreaDialog> createState() => _AreaDialogState();
+}
+
+class _AreaDialogState extends State<_AreaDialog> {
+  late final _name = TextEditingController(text: widget.area?.name);
+  late final _radius =
+      TextEditingController(text: '${widget.area?.radiusKm ?? 10}');
+  late final _fee = TextEditingController(
+      text: (widget.area?.travelFee ?? 0).toStringAsFixed(0));
+  late TimeOfDay _opening =
+      parseAreaTime(widget.area?.openingTime, bookingDefaultOpening);
+  late TimeOfDay _closing =
+      parseAreaTime(widget.area?.closingTime, bookingDefaultClosing);
+  late final Set<int> _days = widget.area == null
+      ? {1, 2, 3, 4, 5, 6}
+      : operatingWeekdays(widget.area!.operatingDays);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _radius.dispose();
+    _fee.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickTime({required bool opening}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: opening ? _opening : _closing,
+      helpText: opening ? 'Jam buka' : 'Jam tutup',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => opening ? _opening = picked : _closing = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final area = widget.area;
+    final closesFirst = _closing.hour * 60 + _closing.minute <=
+        _opening.hour * 60 + _opening.minute;
+    final problem = _days.isEmpty
+        ? 'Pilih minimal satu hari buka'
+        : closesFirst
+            ? 'Jam tutup harus setelah jam buka'
+            : null;
+    return FormDialog(
+      title: area == null ? 'Tambah area' : 'Ubah ${area.name}',
+      submitLabel: 'Simpan',
+      onSubmit: () {
+        if (problem != null) return;
+        Navigator.pop<_AreaForm>(context, (
+          name: _name.text.trim(),
+          radiusKm: FormNumberField.valueOf(_radius)!,
+          travelFee: FormNumberField.valueOf(_fee)!.toDouble(),
+          opening: _opening,
+          closing: _closing,
+          days: _days,
+        ));
+      },
+      children: [
+        FormTextField(
+          controller: _name,
+          label: 'Nama kota atau area',
+          hint: 'Contoh: Surabaya',
+          capitalization: TextCapitalization.words,
+        ),
+        Text('Hari buka', style: theme.textTheme.bodyMedium),
+        Wrap(
+          spacing: AppSpacing.x2,
+          children: [
+            for (var day = 1; day <= DateTime.daysPerWeek; day++)
+              FilterChip(
+                label: Text(bookingDayNames[day - 1]),
+                selected: _days.contains(day),
+                onSelected: (selected) => setState(
+                    () => selected ? _days.add(day) : _days.remove(day)),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _pickTime(opening: true),
+                child: Text('Buka ${formatSlotTime(_opening)}'),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.x2),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _pickTime(opening: false),
+                child: Text('Tutup ${formatSlotTime(_closing)}'),
+              ),
+            ),
+          ],
+        ),
+        if (problem != null)
+          Text(
+            problem,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.error),
+          ),
+        FormNumberField(
+          controller: _radius,
+          label: 'Radius layanan',
+          suffix: 'km',
+          min: 1,
+          max: 1000,
+        ),
+        FormNumberField(
+          controller: _fee,
+          label: 'Biaya perjalanan',
+          prefix: 'Rp ',
+          helper: 'Hanya catatan. Belum ikut dihitung di biaya pesanan.',
+        ),
+      ],
+    );
+  }
+}

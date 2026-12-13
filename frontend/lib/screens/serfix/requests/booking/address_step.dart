@@ -55,15 +55,18 @@ class BookingAddressStep extends StatelessWidget {
           label: 'Alamat lengkap',
           hint: 'Nama jalan, nomor rumah, patokan',
           maxLines: 2,
+          maxLength: 500,
         ),
         if (areas.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.x3),
-          Text('Area layanan', style: theme.textTheme.labelLarge),
+          Text('Area', style: theme.textTheme.labelLarge),
+          Text('Baru area ini yang kami layani.',
+              style: theme.textTheme.bodySmall),
           const SizedBox(height: AppSpacing.x2),
           FormField<String>(
-            validator: (_) => areaController.text.trim().isEmpty
-                ? 'Pilih area layanan'
-                : null,
+            // Area dari alamat tersimpan bisa saja di luar daftar ini.
+            validator: (_) =>
+                selectedArea == null ? 'Area belum dipilih' : null,
             builder: (field) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -82,7 +85,7 @@ class BookingAddressStep extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (field.hasError)
+                if (field.hasError && selectedArea == null)
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.x2),
                     child: Text(
@@ -97,8 +100,9 @@ class BookingAddressStep extends StatelessWidget {
         ] else
           BookingTextField(
             controller: areaController,
-            label: 'Area layanan',
+            label: 'Area',
             hint: 'Contoh: Surabaya',
+            maxLength: 120,
           ),
       ],
     );

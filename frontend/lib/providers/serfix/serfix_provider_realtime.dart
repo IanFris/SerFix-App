@@ -98,6 +98,9 @@ extension SerfixRealtime on SerfixProvider {
     } on ApiException catch (error) {
       if (error.statusCode == 401) {
         stopRealtime(); // sesi berakhir; tidak perlu terus mencoba
+        _sessionExpired = true;
+        _errorMessage = error.message;
+        _notify();
       } else {
         _pollFailures++;
       }

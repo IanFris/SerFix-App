@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../core/field_checks.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/serfix_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/serfix_components.dart';
+import '../serfix/serfix_helpers.dart';
+import '../settings/server_address_dialog.dart';
+import 'forgot_password_dialog.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -47,177 +49,26 @@ class _LoginScreenState extends State<LoginScreen> {
       otp: _otpController.text.trim(),
     );
 
-    if (!success && mounted) {
-      // Server membalas "Kode authenticator tidak valid." untuk akun 2FA
-      // yang login tanpa kode: tampilkan kolomnya.
-      if ((auth.errorMessage ?? '').toLowerCase().contains('authenticator')) {
-        setState(() => _showOtp = true);
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage ?? 'Login gagal.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    }
+    if (success || !mounted) return;
+    final message =
+        auth.errorMessage ?? 'Anda belum berhasil masuk. Coba sekali lagi.';
+    // Balasan server untuk akun dengan verifikasi dua langkah menyebut
+    // "authenticator": tampilkan kolom kodenya.
+    final needsCode =
+        !_showOtp && message.toLowerCase().contains('authenticator');
+    if (needsCode) setState(() => _showOtp = true);
+    showSerfixMessage(context, message, error: !needsCode);
   }
 
   Future<void> _forgotPassword() async {
-    final emailController =
-        TextEditingController(text: _emailController.text.trim());
-    final otpController = TextEditingController();
-    final passwordController = TextEditingController();
-    var otpRequested = false;
-
-    final result = await showDialog<bool>(
+    final changed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Reset password'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                ),
-                if (otpRequested) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: otpController,
-                    keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: 'Kode OTP 6 digit'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: passwordController,
-                    obscureText: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Password baru'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final provider = dialogContext.read<SerfixProvider>();
-                  if (!otpRequested) {
-                    await provider
-                        .requestPasswordOtp(emailController.text.trim());
-                    setDialogState(() => otpRequested = true);
-                  } else {
-                    await provider.resetPassword(
-                      email: emailController.text.trim(),
-                      otp: otpController.text.trim(),
-                      password: passwordController.text,
-                    );
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext, true);
-                    }
-                  }
-                } catch (error) {
-                  if (dialogContext.mounted) {
-                    ScaffoldMessenger.of(dialogContext).showSnackBar(
-                      SnackBar(content: Text(error.toString())),
-                    );
-                  }
-                }
-              },
-              child: Text(otpRequested ? 'Reset password' : 'Kirim OTP'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => ForgotPasswordDialog(email: _emailController.text.trim()),
     );
-    emailController.dispose();
-    otpController.dispose();
-    passwordController.dispose();
-    if (result == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password berhasil diperbarui.')),
-      );
+    if (changed == true && mounted) {
+      showSerfixMessage(context,
+          'Password baru tersimpan. Silakan masuk dengan password itu.');
     }
-  }
-
-  Future<void> _showServerConfigDialog() async {
-    final settings = context.read<SettingsProvider>();
-    final controller = TextEditingController(text: settings.apiBaseUrl);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Konfigurasi Server Laragon'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Pilih atau masukkan Base URL REST API PHP:',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'Base URL API',
-                prefixIcon: Icon(Icons.link),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                ActionChip(
-                  label: const Text('Localhost (Web/Desktop)',
-                      style: TextStyle(fontSize: 11)),
-                  onPressed: () =>
-                      controller.text = 'http://localhost/serfix/api',
-                ),
-                ActionChip(
-                  label: const Text('10.0.2.2 (Emulator Android)',
-                      style: TextStyle(fontSize: 11)),
-                  onPressed: () =>
-                      controller.text = 'http://10.0.2.2/serfix/api',
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (value == null || !mounted) return;
-
-    final saved = await settings.setApiBaseUrl(value);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(saved
-            ? 'Alamat server berhasil disimpan.'
-            : settings.errorMessage ?? 'Gagal menyimpan alamat server.'),
-      ),
-    );
   }
 
   @override
@@ -238,8 +89,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 minHeight: AppSpacing.tapTarget,
               ),
               icon: const Icon(Icons.tune_rounded),
-              tooltip: 'Konfigurasi server',
-              onPressed: _showServerConfigDialog,
+              tooltip: 'Alamat server',
+              onPressed: () => changeServerAddress(context),
             ),
         ],
       ),
@@ -265,8 +116,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       'Pesan teknisi, setujui biaya sebelum dikerjakan, dan '
                       'pantau servis AC dan elektronik di rumah.',
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant),
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: AppSpacing.x6),
                     TextFormField(
@@ -275,18 +126,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(
-                        labelText: 'Alamat email',
+                        labelText: 'Email',
                         hintText: 'nama@email.com',
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Email wajib diisi';
-                        }
-                        if (!value.contains('@')) {
-                          return 'Format email tidak valid';
-                        }
-                        return null;
-                      },
+                      validator: checkEmail,
                     ),
                     const SizedBox(height: AppSpacing.x3),
                     TextFormField(
@@ -315,15 +158,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Password wajib diisi';
-                        }
-                        if (value.length < 6) {
-                          return 'Password minimal 6 karakter';
-                        }
-                        return null;
-                      },
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Password belum diisi'
+                          : null,
                     ),
                     if (_showOtp) ...[
                       const SizedBox(height: AppSpacing.x3),
@@ -337,21 +174,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         },
                         decoration: const InputDecoration(
                           labelText: 'Kode authenticator',
-                          helperText: 'Akun ini memakai verifikasi dua '
-                              'langkah. Buka aplikasi authenticator Anda.',
+                          helperText: 'Enam angka yang sedang tampil di '
+                              'aplikasi authenticator Anda.',
                           helperMaxLines: 2,
                         ),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.x1),
-                    Row(
+                    // Wrap, bukan Row: di layar sempit atau teks besar
+                    // tombol kedua turun ke baris berikutnya.
+                    Wrap(
+                      alignment: _showOtp
+                          ? WrapAlignment.end
+                          : WrapAlignment.spaceBetween,
                       children: [
                         if (!_showOtp)
                           TextButton(
                             onPressed: () => setState(() => _showOtp = true),
                             child: const Text('Pakai kode authenticator'),
                           ),
-                        const Spacer(),
                         TextButton(
                           onPressed: _forgotPassword,
                           child: const Text('Lupa password?'),
@@ -370,7 +211,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? null
                           : () =>
                               context.read<AuthProvider>().startGuestSession(),
-                      child: const Text('Lanjutkan sebagai tamu'),
+                      child: const Text('Lihat-lihat dulu tanpa akun'),
                     ),
                     const SizedBox(height: AppSpacing.x6),
                     const Divider(),

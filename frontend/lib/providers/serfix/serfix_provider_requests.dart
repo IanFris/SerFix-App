@@ -204,7 +204,8 @@ extension SerfixRequestActions on SerfixProvider {
     final failed = result['failed'] as List? ?? [];
     if (failed.isNotEmpty) {
       throw ApiException(
-        '${failed.length} perubahan offline belum berhasil disinkronkan.',
+        '${failed.length} perubahan belum terkirim. Coba lagi saat internet '
+        'stabil.',
       );
     }
   }

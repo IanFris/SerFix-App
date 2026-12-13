@@ -105,4 +105,57 @@ void main() {
       expect(stored?.token, 'b' * 64);
     }, () => server.client);
   });
+
+  testWidgets('authenticator field stays hidden until it is needed',
+      (tester) async {
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      expect(find.widgetWithText(TextFormField, 'Kode authenticator'),
+          findsNothing);
+
+      await tester.tap(find.text('Pakai kode authenticator'));
+      await tester.pump();
+
+      expect(find.widgetWithText(TextFormField, 'Kode authenticator'),
+          findsOneWidget);
+      expect(find.text('Pakai kode authenticator'), findsNothing);
+    }, () => server.client);
+  });
+
+  testWidgets('2FA rejection reveals the field and the code is then sent',
+      (tester) async {
+    server.loginError = 'Kode authenticator tidak valid.';
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      await fillAndSubmit(tester, 'rina@contoh.id', 'rahasia123');
+
+      final otpField = find.widgetWithText(TextFormField, 'Kode authenticator');
+      expect(otpField, findsOneWidget);
+
+      server.loginError = null;
+      await tester.enterText(otpField, '123456');
+      // Snackbar penolakan bisa menutupi tombol; kirim lewat keyboard.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settleRequests(tester);
+
+      final bodies = server.postsTo('/auth/login.php');
+      expect(bodies, hasLength(2));
+      expect(bodies.last.values, contains('123456'));
+      expect(auth.isAuthenticated, isTrue);
+    }, () => server.client);
+  });
+
+  testWidgets('login fits a narrow screen with enlarged text', (tester) async {
+    await http.runWithClient(() async {
+      await pumpLogin(tester);
+      tester.view.physicalSize =
+          const Size(320, 640) * tester.view.devicePixelRatio;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Lupa password?'), findsOneWidget);
+    }, () => server.client);
+  });
 }

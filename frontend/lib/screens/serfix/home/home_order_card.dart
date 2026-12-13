@@ -6,7 +6,6 @@ import '../../../core/theme/app_typography.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../chat/message_list.dart';
-import '../requests/booking/booking_schedule.dart';
 import '../requests/request_actions.dart';
 import '../requests/request_tracking.dart';
 import '../serfix_helpers.dart';
@@ -33,24 +32,6 @@ SerfixRequest? mostUrgentRequest(List<SerfixRequest> requests) {
   return open.first;
 }
 
-/// Jadwal ramah baca: "Hari ini, 09.00", "Besok, 14.00", atau
-/// "Senin, 14 Des, 09.00".
-String friendlySchedule(DateTime at, {DateTime? now}) {
-  final today = now ?? DateTime.now();
-  final days = DateTime(at.year, at.month, at.day)
-      .difference(DateTime(today.year, today.month, today.day))
-      .inDays;
-  final time = formatSlotTime(TimeOfDay.fromDateTime(at));
-  final day = switch (days) {
-    0 => 'Hari ini',
-    1 => 'Besok',
-    -1 => 'Kemarin',
-    _ => '${bookingFullDayNames[at.weekday - 1]}, ${at.day} '
-        '${bookingMonthNames[at.month - 1]}',
-  };
-  return '$day, $time';
-}
-
 /// Kartu pesanan di Beranda. Isi dan tombolnya mengikuti status: satu aksi
 /// utama yang memang bisa dilakukan pelanggan saat itu.
 class HomeOrderCard extends StatelessWidget {
@@ -71,24 +52,21 @@ class HomeOrderCard extends StatelessWidget {
     final toneColor = orderToneColor(status.tone, theme.brightness);
     final technician = request.technicianName;
     final amount = request.finalAmount ?? request.estimate;
-    final approval = status.tone == OrderTone.attention;
-    final unpaid =
-        request.status == ServiceRequestStatus.completed && status.needsAction;
+    final rupiah = amount > 0 ? ' ${formatRupiah(amount)}' : '';
+    final approval = request.awaitsApproval;
+    final unpaid = request.awaitsPayment;
     final traveling = request.trackingStatus == 'heading' ||
         request.trackingStatus == 'arrived';
 
-    final primaryAction = approval && amount > 0
+    final primaryAction = approval
         ? FilledButton(
-            onPressed: () => runWithFeedback(
-                context, () => provider.approveEstimate(request.id)),
-            child: Text('Setujui ${formatRupiah(amount)}'),
+            onPressed: () => approveEstimate(context, provider, request),
+            child: Text('Setujui$rupiah'),
           )
         : unpaid
             ? FilledButton(
                 onPressed: () => startPayment(context, provider, request),
-                child: Text(amount > 0
-                    ? 'Bayar ${formatRupiah(amount)}'
-                    : 'Bayar servis'),
+                child: Text('Bayar$rupiah'),
               )
             : traveling
                 ? FilledButton(
@@ -140,9 +118,7 @@ class HomeOrderCard extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.x2),
               Text(
-                request.device.isEmpty
-                    ? request.service
-                    : '${request.service} · ${request.device}',
+                joinFacts([request.service, request.device]),
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: AppSpacing.x1),
@@ -157,8 +133,7 @@ class HomeOrderCard extends StatelessWidget {
               if ((approval || unpaid) && amount > 0)
                 _Fact(
                   icon: Icons.payments_outlined,
-                  text: '${approval ? 'Estimasi' : 'Total'} '
-                      '${formatRupiah(amount)}',
+                  text: '${approval ? 'Perkiraan biaya' : 'Total'}$rupiah',
                   figures: true,
                 ),
               const SizedBox(height: AppSpacing.x3),
@@ -174,8 +149,11 @@ class HomeOrderCard extends StatelessWidget {
                       child: const Text('Chat teknisi'),
                     ),
                   TextButton(
+                    style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.x1)),
                     onPressed: onOpenOrders,
-                    child: const Text('Detail pesanan'),
+                    child: const Text('Lihat di Pesanan'),
                   ),
                 ],
               ),

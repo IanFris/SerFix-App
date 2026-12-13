@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,35 +8,34 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../models/json_utils.dart';
 import '../../providers/serfix_provider.dart';
 import '../../widgets/serfix_components.dart';
 import 'serfix_helpers.dart';
+import 'status_labels.dart';
+import 'widgets/confirm_dialog.dart';
+import 'widgets/form_dialog.dart';
+import 'widgets/page_data.dart';
+import 'widgets/serfix_common.dart';
+import 'widgets/text_prompt_dialog.dart';
 
-String _formatMoney(num amount) {
-  final value = amount.round().toString();
-  final grouped = StringBuffer();
-  for (var i = 0; i < value.length; i++) {
-    if (i > 0 && (value.length - i) % 3 == 0) grouped.write('.');
-    grouped.write(value[i]);
-  }
-  return 'Rp $grouped';
-}
+/// Persentase tanpa ",0" bila bilangan bulat: "10", atau "12,5".
+String _percent(double value) => value == value.roundToDouble()
+    ? value.toStringAsFixed(0)
+    : value.toString().replaceAll('.', ',');
 
-/// Persentase tanpa ".0" bila bilangan bulat (10.0 menjadi 10).
-String _percent(double value) =>
-    value == value.roundToDouble() ? value.toStringAsFixed(0) : value.toString();
+/// "Potongan 10%" atau "Potongan Rp 25.000".
+String _discount(Voucher voucher) => voucher.isPercent
+    ? 'Potongan ${_percent(voucher.discountValue)}%'
+    : 'Potongan ${formatRupiah(voucher.discountValue)}';
 
-void _showSnack(BuildContext context, String text, {bool error = false}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      backgroundColor: error ? AppColors.error : null,
-    ),
-  );
+void _copy(BuildContext context, String text) {
+  unawaited(Clipboard.setData(ClipboardData(text: text)));
+  showSerfixMessage(context, '$text disalin.');
 }
 
 // ============================================================================
-// 1. Buku Alamat Pelanggan
+// 1. Alamat tersimpan
 // ============================================================================
 
 class CustomerAddressesPage extends StatefulWidget {
@@ -45,253 +45,330 @@ class CustomerAddressesPage extends StatefulWidget {
   State<CustomerAddressesPage> createState() => _CustomerAddressesPageState();
 }
 
-class _CustomerAddressesPageState extends State<CustomerAddressesPage> {
-  List<CustomerAddress> _addresses = [];
-  bool _loading = true;
+class _CustomerAddressesPageState extends State<CustomerAddressesPage>
+    with PageData<List<CustomerAddress>, CustomerAddressesPage> {
+  @override
+  Future<List<CustomerAddress>> fetch() =>
+      context.read<SerfixProvider>().getAddresses();
+
+  Future<void> _edit([CustomerAddress? item]) async {
+    final provider = context.read<SerfixProvider>();
+    final form = await showDialog<_AddressForm>(
+      context: context,
+      builder: (_) => _AddressDialog(item: item),
+    );
+    if (form == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.saveAddress({
+        if (item != null) 'address_id': item.id,
+        'label': form.label,
+        // Tanpa nama, server memakai nama akun.
+        if (form.recipient.isNotEmpty) 'recipient_name': form.recipient,
+        'phone': form.phone,
+        'area': form.area,
+        'address': form.address,
+        if (form.latitude != null) 'latitude': form.latitude,
+        if (form.longitude != null) 'longitude': form.longitude,
+        'is_default': form.isDefault,
+      }),
+      success: 'Alamat ${form.label} tersimpan.',
+    );
+    if (mounted) await reload();
+  }
+
+  Future<void> _delete(CustomerAddress item) async {
+    final provider = context.read<SerfixProvider>();
+    final confirmed = await confirmAction(
+      context,
+      title: 'Hapus alamat ${item.label}?',
+      message: 'Pesanan yang sudah dibuat dengan alamat ini tidak berubah.',
+      confirmLabel: 'Hapus alamat',
+    );
+    if (!confirmed || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.deleteAddress(item.id),
+      success: 'Alamat ${item.label} dihapus.',
+    );
+    if (mounted) await reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const SerfixAppBar(title: 'Alamat tersimpan'),
+    // Saat kosong, tombolnya sudah ada di tengah layar.
+    floatingActionButton: data?.isEmpty ?? true
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: _edit,
+            icon: const Icon(Icons.add),
+            label: const Text('Tambah alamat'),
+          ),
+    body: pageBody(
+      failedTitle: 'Alamat belum bisa dimuat',
+      builder: (addresses) => addresses.isEmpty
+          ? SerfixEmptyState(
+              title: 'Belum ada alamat',
+              message:
+                  'Simpan alamat rumah atau kantor, supaya nanti '
+                  'tinggal pilih saat memesan servis.',
+              actionLabel: 'Tambah alamat',
+              onAction: _edit,
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.x4,
+                AppSpacing.x4,
+                AppSpacing.x4,
+                96,
+              ),
+              itemCount: addresses.length,
+              separatorBuilder: (_, __) =>
+                  const SizedBox(height: AppSpacing.x2),
+              itemBuilder: (_, index) => _tile(addresses[index]),
+            ),
+    ),
+  );
+
+  Widget _tile(CustomerAddress item) => Card(
+    child: ListTile(
+      leading: Icon(
+        item.isDefault ? Icons.home_outlined : Icons.location_on_outlined,
+      ),
+      title: Text(item.label.isEmpty ? 'Alamat' : item.label),
+      subtitle: Text(
+        [
+          item.address,
+          joinFacts([
+            if (item.area.isNotEmpty) 'Area ${item.area}',
+            item.recipientName,
+            item.phone,
+          ]),
+          if (item.isDefault) 'Alamat utama',
+        ].where((line) => line.isNotEmpty).join('\n'),
+      ),
+      isThreeLine: true,
+      trailing: PopupMenuButton<String>(
+        tooltip: 'Pilihan untuk ${item.label}',
+        onSelected: (value) =>
+            unawaited(value == 'edit' ? _edit(item) : _delete(item)),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'edit', child: Text('Ubah')),
+          PopupMenuItem(value: 'delete', child: Text('Hapus')),
+        ],
+      ),
+    ),
+  );
+}
+
+typedef _AddressForm = ({
+  String label,
+  String recipient,
+  String phone,
+  String area,
+  String address,
+  double? latitude,
+  double? longitude,
+  bool isDefault,
+});
+
+class _AddressDialog extends StatefulWidget {
+  const _AddressDialog({this.item});
+
+  final CustomerAddress? item;
+
+  @override
+  State<_AddressDialog> createState() => _AddressDialogState();
+}
+
+class _AddressDialogState extends State<_AddressDialog> {
+  late final _label = TextEditingController(
+    text: widget.item?.label ?? 'Rumah',
+  );
+  late final _recipient = TextEditingController(
+    text: widget.item?.recipientName,
+  );
+  late final _phone = TextEditingController(text: widget.item?.phone);
+  late final _address = TextEditingController(text: widget.item?.address);
+  late final _area = TextEditingController(text: widget.item?.area);
+  late bool _isDefault = widget.item?.isDefault ?? false;
+  late double? _latitude = widget.item?.latitude;
+  late double? _longitude = widget.item?.longitude;
+  List<String> _areas = const [];
+  bool _locating = false;
+  bool _locationFailed = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    unawaited(_loadAreas());
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final list = await context.read<SerfixProvider>().getAddresses();
-      if (mounted) setState(() => _addresses = list);
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
+  @override
+  void dispose() {
+    for (final controller in [_label, _recipient, _phone, _address, _area]) {
+      controller.dispose();
     }
+    super.dispose();
   }
 
-  Future<void> _editAddress([CustomerAddress? item]) async {
-    final provider = context.read<SerfixProvider>();
-    final label = TextEditingController(text: item?.label ?? 'Rumah');
-    final recipient =
-        TextEditingController(text: item?.recipientName ?? '');
-    final phone = TextEditingController(text: item?.phone ?? '');
-    final address = TextEditingController(text: item?.address ?? '');
-    final area = TextEditingController(text: item?.area ?? '');
-    bool isDefault = item?.isDefault ?? false;
-    double? lat = item?.latitude;
-    double? lng = item?.longitude;
+  /// Kalau daftar area gagal dimuat, nama areanya diketik sendiri.
+  Future<void> _loadAreas() async {
+    try {
+      final areas = await context.read<SerfixProvider>().getServiceAreas();
+      if (!mounted) return;
+      setState(() => _areas = {for (final area in areas) area.name}.toList());
+    } catch (_) {}
+  }
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(item == null ? 'Tambah alamat' : 'Ubah alamat'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: label,
-                  decoration: const InputDecoration(labelText: 'Label (Rumah/Kantor)'),
-                ),
-                TextField(
-                  controller: recipient,
-                  decoration: const InputDecoration(labelText: 'Nama penerima'),
-                ),
-                TextField(
-                  controller: phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Nomor telepon'),
-                ),
-                TextField(
-                  controller: area,
-                  decoration: const InputDecoration(labelText: 'Area layanan / Kota'),
-                ),
-                TextField(
-                  controller: address,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Alamat lengkap'),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () async {
-                      try {
-                        var perm = await Geolocator.checkPermission();
-                        if (perm == LocationPermission.denied) {
-                          perm = await Geolocator.requestPermission();
-                        }
-                        if (perm == LocationPermission.denied ||
-                            perm == LocationPermission.deniedForever) {
-                          if (dialogContext.mounted) {
-                            _showSnack(dialogContext, 'Izin lokasi ditolak.',
-                                error: true);
-                          }
-                          return;
-                        }
-                        final pos = await Geolocator.getCurrentPosition(
-                          locationSettings: const LocationSettings(
-                            accuracy: LocationAccuracy.high,
-                            timeLimit: Duration(seconds: 6),
-                          ),
-                        );
-                        setDialogState(() {
-                          lat = pos.latitude;
-                          lng = pos.longitude;
-                        });
-                      } catch (e) {
-                        if (dialogContext.mounted) {
-                          _showSnack(dialogContext, 'GPS gagal: $e', error: true);
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.my_location_outlined, size: 18),
-                    label: Text(lat != null && lng != null
-                        ? 'Koordinat: ${lat!.toStringAsFixed(4)}, ${lng!.toStringAsFixed(4)}'
-                        : 'Ambil titik GPS'),
-                  ),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: isDefault,
-                  title: const Text('Jadikan alamat utama'),
-                  onChanged: (val) =>
-                      setDialogState(() => isDefault = val ?? false),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Simpan'),
-            ),
-          ],
+  Future<void> _locate() async {
+    setState(() {
+      _locating = true;
+      _locationFailed = false;
+    });
+    try {
+      if (await Geolocator.checkPermission() == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
+      // Tanpa izin atau tanpa GPS, baris ini gagal dan pesannya tampil.
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 6),
         ),
-      ),
-    );
-    if (saved == true) {
-      try {
-        await provider.saveAddress({
-          if (item != null) 'address_id': item.id,
-          'label': label.text.trim().isEmpty ? 'Rumah' : label.text.trim(),
-          'recipient_name': recipient.text.trim(),
-          'phone': phone.text.trim(),
-          'area': area.text.trim(),
-          'address': address.text.trim(),
-          if (lat != null) 'latitude': lat,
-          if (lng != null) 'longitude': lng,
-          'is_default': isDefault,
-        });
-        if (mounted) {
-          _showSnack(context, 'Alamat tersimpan.');
-          await _load();
-        }
-      } catch (error) {
-        if (mounted) _showSnack(context, error.toString(), error: true);
-      }
-    }
-    label.dispose();
-    recipient.dispose();
-    phone.dispose();
-    address.dispose();
-    area.dispose();
-  }
-
-  Future<void> _deleteAddress(int id) async {
-    try {
-      await context.read<SerfixProvider>().deleteAddress(id);
-      if (mounted) {
-        _showSnack(context, 'Alamat dihapus.');
-        await _load();
-      }
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
+      );
+      if (!mounted) return;
+      setState(() {
+        _latitude = position.latitude;
+        _longitude = position.longitude;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _locationFailed = true);
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const SerfixAppBar(title: 'Buku Alamat'),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _editAddress(),
-        icon: const Icon(Icons.add_location_alt_outlined),
-        label: const Text('Tambah alamat'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _addresses.isEmpty
-              ? SerfixEmptyState(
-                  title: 'Belum ada alamat',
-                  message: 'Simpan alamat rumah atau kantor untuk mempercepat pemesanan.',
-                  actionLabel: 'Tambah alamat',
-                  onAction: () => _editAddress(),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.x4, AppSpacing.x4, AppSpacing.x4, 96),
-                    itemCount: _addresses.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: AppSpacing.x2),
-                    itemBuilder: (_, index) {
-                      final addr = _addresses[index];
-                      final isDefault = addr.isDefault;
-                      final id = addr.id;
-                      return Card(
-                        child: ListTile(
-                          leading: Icon(
-                            isDefault
-                                ? Icons.home_rounded
-                                : Icons.location_on_outlined,
-                            color: AppColors.primary,
-                          ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${addr.label} · ${addr.recipientName}',
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                              ),
-                              if (isDefault)
-                                const Chip(
-                                  label: Text('Utama'),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            '${addr.address}\nArea: ${addr.area} · ${addr.phone}',
-                          ),
-                          isThreeLine: true,
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (value) {
-                              if (value == 'edit') unawaited(_editAddress(addr));
-                              if (value == 'delete' && id > 0) unawaited(_deleteAddress(id));
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'edit', child: Text('Ubah')),
-                              PopupMenuItem(value: 'delete', child: Text('Hapus')),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+    final theme = Theme.of(context);
+    final hasPoint = _latitude != null && _longitude != null;
+    return FormDialog(
+      title: widget.item == null ? 'Tambah alamat' : 'Ubah alamat',
+      submitLabel: 'Simpan',
+      onSubmit: () => Navigator.pop<_AddressForm>(context, (
+        label: _label.text.trim(),
+        recipient: _recipient.text.trim(),
+        phone: _phone.text.trim(),
+        area: _area.text.trim(),
+        address: _address.text.trim(),
+        latitude: _latitude,
+        longitude: _longitude,
+        isDefault: _isDefault,
+      )),
+      children: [
+        FormTextField(
+          controller: _label,
+          label: 'Nama alamat',
+          hint: 'Contoh: Rumah, Kantor',
+          maxLength: 60,
+        ),
+        FormTextField(
+          controller: _address,
+          label: 'Alamat lengkap',
+          hint: 'Nama jalan, nomor rumah, patokan',
+          maxLength: 500,
+          maxLines: 3,
+        ),
+        if (_areas.isEmpty)
+          FormTextField(
+            controller: _area,
+            label: 'Area',
+            hint: 'Contoh: Surabaya',
+            optional: true,
+            capitalization: TextCapitalization.words,
+          )
+        else
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _areas.contains(_area.text) ? _area.text : null,
+            decoration: const InputDecoration(
+              labelText: 'Area (opsional)',
+              helperText: 'Supaya areanya ikut terisi saat memesan.',
+            ),
+            items: [
+              for (final area in _areas)
+                DropdownMenuItem(value: area, child: Text(area)),
+            ],
+            onChanged: (value) => _area.text = value ?? '',
+          ),
+        FormTextField(
+          controller: _recipient,
+          label: 'Nama orang di alamat ini',
+          helper: 'Kalau kosong, memakai nama akun Anda.',
+          optional: true,
+          maxLength: 100,
+          capitalization: TextCapitalization.words,
+        ),
+        FormTextField(
+          controller: _phone,
+          label: 'Nomor HP',
+          optional: true,
+          maxLength: 30,
+          keyboardType: TextInputType.phone,
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextButton.icon(
+              onPressed: _locating ? null : _locate,
+              icon: Icon(
+                hasPoint ? Icons.check : Icons.my_location_outlined,
+                size: 18,
+              ),
+              label: Text(
+                _locating
+                    ? 'Mencari posisi Anda...'
+                    : hasPoint
+                    ? 'Titik GPS ditambahkan'
+                    : 'Tambahkan titik GPS saya',
+              ),
+            ),
+            if (_locationFailed)
+              Text(
+                'Posisi Anda belum terbaca. Nyalakan GPS dan izinkan SerFix '
+                'memakai lokasi, lalu coba lagi.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
                 ),
+              ),
+          ],
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _isDefault,
+          title: const Text('Jadikan alamat utama'),
+          subtitle: const Text('Terisi sendiri saat Anda memesan servis.'),
+          onChanged: (value) => setState(() => _isDefault = value ?? false),
+        ),
+      ],
     );
   }
 }
 
 // ============================================================================
-// 2. Voucher, Loyalty Poin, & Referral Pelanggan
+// 2. Voucher, poin, dan ajak teman
 // ============================================================================
+
+/// Poin yang ditukar sekali tekan; server memberi Rp 10.000 tiap 100 poin.
+const _pointsPerVoucher = 100;
+
+typedef _Rewards = ({
+  LoyaltySummary loyalty,
+  ReferralInfo referral,
+  List<Voucher> vouchers,
+});
 
 class CustomerRewardsPage extends StatefulWidget {
   const CustomerRewardsPage({super.key});
@@ -300,251 +377,259 @@ class CustomerRewardsPage extends StatefulWidget {
   State<CustomerRewardsPage> createState() => _CustomerRewardsPageState();
 }
 
-class _CustomerRewardsPageState extends State<CustomerRewardsPage> {
-  LoyaltySummary _loyalty = LoyaltySummary.empty;
-  ReferralInfo _referral = ReferralInfo.empty;
-  List<Voucher> _vouchers = [];
-  bool _loading = true;
-
+class _CustomerRewardsPageState extends State<CustomerRewardsPage>
+    with PageData<_Rewards, CustomerRewardsPage> {
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<_Rewards> fetch() async {
     final provider = context.read<SerfixProvider>();
-    try {
-      final results = await Future.wait([
-        provider.getLoyalty(),
-        provider.getReferral(),
-        provider.getVouchers(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _loyalty = results[0] as LoyaltySummary;
-        _referral = results[1] as ReferralInfo;
-        _vouchers = results[2] as List<Voucher>;
-      });
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+    final results = await Future.wait([
+      provider.getLoyalty(),
+      provider.getReferral(),
+      provider.getVouchers(),
+    ]);
+    return (
+      loyalty: results[0] as LoyaltySummary,
+      referral: results[1] as ReferralInfo,
+      vouchers: results[2] as List<Voucher>,
+    );
   }
 
   Future<void> _redeemPoints() async {
+    final provider = context.read<SerfixProvider>();
+    final confirmed = await confirmAction(
+      context,
+      title: 'Tukar $_pointsPerVoucher poin?',
+      message:
+          'Anda mendapat kode voucher Rp 10.000. Berlaku 30 hari dan '
+          'hanya bisa dipakai sekali.',
+      confirmLabel: 'Tukar poin',
+    );
+    if (!confirmed) return;
     try {
-      final res = await context.read<SerfixProvider>().redeemLoyalty(100);
+      final result = await provider.redeemLoyalty(_pointsPerVoucher);
       if (!mounted) return;
-      final code = res['voucher_code']?.toString() ?? '';
-      _showSnack(context, 'Berhasil ditukar! Kode voucher: $code');
-      await _load();
+      showSerfixMessage(
+        context,
+        'Poin ditukar. Voucher ${jsonString(result['voucher_code'])} sudah '
+        'masuk ke daftar voucher Anda.',
+      );
     } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
+      if (mounted) showSerfixError(context, error);
     }
+    if (mounted) await reload();
   }
 
-  Future<void> _submitReferralCode() async {
-    // Diambil sebelum dialog agar context tidak dipakai setelah await.
-    final serfix = context.read<SerfixProvider>();
-    final controller = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Gunakan kode referral'),
-        content: TextField(
-          controller: controller,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Kode referral teman',
-            hintText: 'Contoh: SF-AB12CD34',
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Pakai')),
-        ],
-      ),
+  Future<void> _useFriendCode() async {
+    final provider = context.read<SerfixProvider>();
+    final code = await showTextPrompt(
+      context,
+      title: 'Pakai kode teman',
+      message:
+          'Poinnya untuk teman Anda, setelah servis Anda lunas. Kode '
+          'teman hanya bisa dipakai satu kali.',
+      label: 'Kode teman',
+      hint: 'Contoh: SF-AB12CD34',
+      submitLabel: 'Pakai kode',
+      maxLines: 1,
+      maxLength: 40,
     );
-    if (ok == true && controller.text.trim().isNotEmpty) {
-      try {
-        await serfix.useReferral(controller.text.trim());
-        if (mounted) {
-          _showSnack(context, 'Kode referral dicatat. Bonus aktif setelah pembayaran pertama.');
-          await _load();
-        }
-      } catch (error) {
-        if (mounted) _showSnack(context, error.toString(), error: true);
-      }
-    }
-    controller.dispose();
+    if (code == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.useReferral(code),
+      success:
+          'Kode teman tercatat. Poinnya masuk ke teman Anda setelah '
+          'servis Anda lunas.',
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final points = _loyalty.points;
-    final lifetime = _loyalty.lifetimePoints;
-    final tx = _loyalty.transactions;
-    final refCode = _referral.code.isEmpty ? '-' : _referral.code;
-
-    return Scaffold(
-      appBar: const SerfixAppBar(title: 'Voucher, Poin & Referral'),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.x4),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const SerfixAppBar(title: 'Voucher dan poin'),
+    body: pageBody(
+      failedTitle: 'Voucher dan poin belum bisa dimuat',
+      builder: (rewards) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        children: [
+          _pointsCard(rewards.loyalty),
+          const SizedBox(height: AppSpacing.x6),
+          ..._voucherSection(rewards.vouchers),
+          const SizedBox(height: AppSpacing.x6),
+          _referralCard(rewards.referral),
+          if (rewards.loyalty.transactions.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.x6),
+            const SectionHeading(title: 'Riwayat poin'),
+            const SizedBox(height: AppSpacing.x2),
+            Card(
+              child: Column(
                 children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.x4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Saldo Poin Loyalty',
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 6),
-                          Text('$points poin',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineMedium
-                                  ?.copyWith(color: AppColors.primary)),
-                          Text('Total perolehan sepanjang waktu: $lifetime poin',
-                              style: Theme.of(context).textTheme.bodySmall),
-                          const SizedBox(height: 12),
-                          FilledButton.tonalIcon(
-                            onPressed: points >= 100 ? _redeemPoints : null,
-                            icon: const Icon(Icons.redeem_outlined),
-                            label: const Text(
-                                'Tukar 100 poin → Voucher Rp 10.000'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.x4),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.x4),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Kode Referral Saya',
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SelectableText(
-                                  refCode,
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Salin kode',
-                                onPressed: () {
-                                  unawaited(Clipboard.setData(ClipboardData(text: refCode)));
-                                  _showSnack(context, 'Kode referral disalin.');
-                                },
-                                icon: const Icon(Icons.copy),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _submitReferralCode,
-                            icon: const Icon(Icons.card_giftcard_outlined),
-                            label: const Text('Masukkan kode referral teman'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.x4),
-                  Text('Voucher Tersedia',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: AppSpacing.x2),
-                  if (_vouchers.isEmpty)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(AppSpacing.x4),
-                        child: Text('Belum ada voucher promo aktif saat ini.'),
-                      ),
-                    )
-                  else
-                    ..._vouchers.map((v) {
-                      final isPercent = v.isPercent;
-                      final val = v.discountValue;
-                      final minAmt = v.minimumAmount;
-                      return Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.local_offer_outlined,
-                              color: AppColors.primary),
-                          title: Text('${v.code} · ${v.name}'),
-                          subtitle: Text(
-                            'Diskon ${isPercent ? '${_percent(val)}%' : _formatMoney(val)}'
-                            '${minAmt > 0 ? ' · Min. ${_formatMoney(minAmt)}' : ''}',
-                          ),
-                          trailing: IconButton(
-                            tooltip: 'Salin kode voucher',
-                            icon: const Icon(Icons.copy),
-                            onPressed: () {
-                              unawaited(Clipboard.setData(
-                                  ClipboardData(text: v.code)));
-                              _showSnack(context, 'Kode ${v.code} disalin.');
-                            },
-                          ),
-                        ),
-                      );
-                    }),
-                  if (tx.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.x4),
-                    Text('Riwayat Poin',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: AppSpacing.x2),
-                    Card(
-                      child: Column(
-                        children: tx.take(20).map((item) {
-                          final pts = item.points;
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(
-                              pts >= 0
-                                  ? Icons.add_circle_outline
-                                  : Icons.remove_circle_outline,
-                              color: pts >= 0 ? AppColors.success : AppColors.error,
-                            ),
-                            title: Text(item.reason),
-                            subtitle: Text(item.createdAt == null
-                                ? ''
-                                : formatDateTime(item.createdAt!)),
-                            trailing: Text(
-                              pts >= 0 ? '+$pts' : '$pts',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
+                  for (final item in rewards.loyalty.transactions.take(20))
+                    _transactionTile(item),
                 ],
               ),
             ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  Widget _pointsCard(LoyaltySummary loyalty) {
+    final theme = Theme.of(context);
+    final missing = _pointsPerVoucher - loyalty.points;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeading(title: 'Poin Anda'),
+            const SizedBox(height: AppSpacing.x1),
+            Text(
+              '${loyalty.points} poin',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            Text(
+              'Tiap Rp 10.000 yang Anda bayar jadi 1 poin, dan '
+              '$_pointsPerVoucher poin bisa ditukar dengan voucher Rp 10.000.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.x3),
+            FilledButton.tonal(
+              onPressed: missing > 0 ? null : _redeemPoints,
+              child: const Text('Tukar $_pointsPerVoucher poin'),
+            ),
+            if (missing > 0) ...[
+              const SizedBox(height: AppSpacing.x1),
+              Text(
+                'Kurang $missing poin lagi.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _voucherSection(List<Voucher> vouchers) => [
+    const SectionHeading(title: 'Voucher yang bisa dipakai'),
+    const SizedBox(height: AppSpacing.x1),
+    Text(
+      vouchers.isEmpty
+          ? 'Belum ada voucher yang berlaku sekarang.'
+          : 'Salin kodenya, lalu masukkan di langkah terakhir saat '
+                'memesan servis.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    if (vouchers.isNotEmpty) const SizedBox(height: AppSpacing.x2),
+    for (final voucher in vouchers)
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.local_offer_outlined),
+          title: Text(voucher.code),
+          subtitle: Text(
+            [
+              voucher.name,
+              joinFacts([
+                _discount(voucher),
+                if (voucher.minimumAmount > 0)
+                  'layanan mulai ${formatRupiah(voucher.minimumAmount)}',
+                if (voucher.expiresAt != null)
+                  'sampai ${formatDate(voucher.expiresAt!)}',
+              ]),
+            ].join('\n'),
+          ),
+          trailing: IconButton(
+            tooltip: 'Salin kode ${voucher.code}',
+            icon: const Icon(Icons.copy_outlined),
+            onPressed: () => _copy(context, voucher.code),
+          ),
+        ),
+      ),
+  ];
+
+  Widget _referralCard(ReferralInfo referral) {
+    final theme = Theme.of(context);
+    final friends = referral.usages.length;
+    final rewarded = referral.usages
+        .where((item) => item.status == 'rewarded')
+        .length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeading(title: 'Ajak teman'),
+            const SizedBox(height: AppSpacing.x1),
+            Text(
+              'Anda mendapat ${referral.rewardPoints} poin kalau teman memakai '
+              'kode ini dan servisnya sudah lunas.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    referral.code,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Salin kode Anda',
+                  onPressed: () => _copy(context, referral.code),
+                  icon: const Icon(Icons.copy_outlined),
+                ),
+              ],
+            ),
+            if (friends > 0)
+              Text(
+                'Sudah dipakai $friends teman, $rewarded di antaranya sudah '
+                'menghasilkan poin.',
+                style: theme.textTheme.bodySmall,
+              ),
+            const SizedBox(height: AppSpacing.x2),
+            OutlinedButton(
+              onPressed: _useFriendCode,
+              child: const Text('Saya punya kode teman'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _transactionTile(LoyaltyTransaction item) {
+    final theme = Theme.of(context);
+    final createdAt = item.createdAt;
+    final earned = item.points >= 0;
+    return ListTile(
+      dense: true,
+      title: Text(item.reason),
+      subtitle: createdAt == null ? null : Text(formatDate(createdAt)),
+      trailing: Text(
+        earned ? '+${item.points}' : '${item.points}',
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: earned
+              ? AppColors.successOn(theme.brightness)
+              : theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }
 
 // ============================================================================
-// 3. Langganan Perawatan Berkala
+// 3. Jadwal perawatan rutin
 // ============================================================================
 
+/// Catatan pribadi pelanggan. Server hanya menyimpannya: tidak ada pesanan
+/// atau pengingat yang dibuat otomatis, jadi teksnya tidak menjanjikan itu.
 class CustomerSubscriptionsPage extends StatefulWidget {
   const CustomerSubscriptionsPage({super.key});
 
@@ -553,199 +638,226 @@ class CustomerSubscriptionsPage extends StatefulWidget {
       _CustomerSubscriptionsPageState();
 }
 
-class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage> {
-  List<MaintenanceSubscription> _items = [];
-  bool _loading = true;
-
+class _CustomerSubscriptionsPageState extends State<CustomerSubscriptionsPage>
+    with PageData<List<MaintenanceSubscription>, CustomerSubscriptionsPage> {
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
+  Future<List<MaintenanceSubscription>> fetch() =>
+      context.read<SerfixProvider>().getSubscriptions();
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final list = await context.read<SerfixProvider>().getSubscriptions();
-      if (mounted) setState(() => _items = list);
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _createSubscription() async {
+  Future<void> _create() async {
     final provider = context.read<SerfixProvider>();
-    final assets = provider.assets;
-    final name = TextEditingController(text: 'Cuci AC Berkala');
-    String planType = 'quarterly';
-    int? assetId = assets.isNotEmpty ? assets.first.id : null;
-    final price = TextEditingController(text: '135000');
-
-    final ok = await showDialog<bool>(
+    final form = await showDialog<_PlanForm>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Buat langganan perawatan'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Nama paket'),
-                ),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: planType,
-                  decoration: const InputDecoration(labelText: 'Frekuensi'),
-                  items: const [
-                    DropdownMenuItem(value: 'monthly', child: Text('Bulanan')),
-                    DropdownMenuItem(value: 'quarterly', child: Text('Per 3 bulan')),
-                    DropdownMenuItem(value: 'yearly', child: Text('Tahunan')),
-                  ],
-                  onChanged: (v) => setDialogState(() => planType = v ?? 'quarterly'),
-                ),
-                if (assets.isNotEmpty)
-                  DropdownButtonFormField<int?>(
-                    isExpanded: true,
-                    initialValue: assetId,
-                    decoration: const InputDecoration(labelText: 'Perangkat'),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                          value: null, child: Text('Semua perangkat')),
-                      ...assets.map((a) => DropdownMenuItem<int?>(
-                            value: a.id,
-                            child: Text(a.name.isEmpty ? 'Aset' : a.name),
-                          )),
-                    ],
-                    onChanged: (v) => setDialogState(() => assetId = v),
-                  ),
-                TextField(
-                  controller: price,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Estimasi biaya per kunjungan'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Batal')),
-            FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Aktifkan')),
-          ],
-        ),
-      ),
+      builder: (_) => _PlanDialog(assets: provider.assets),
     );
-    if (ok == true) {
-      final days = planType == 'monthly'
-          ? 30
-          : planType == 'yearly'
-              ? 365
-              : 90;
-      final nextDate = DateTime.now().add(Duration(days: days));
-      final formattedDate =
-          '${nextDate.year}-${nextDate.month.toString().padLeft(2, '0')}-${nextDate.day.toString().padLeft(2, '0')}';
-      try {
-        await provider.saveSubscription({
-          'name': name.text.trim(),
-          'plan_type': planType,
-          if (assetId != null) 'asset_id': assetId,
-          'price': double.tryParse(price.text) ?? 0,
-          'next_service_at': formattedDate,
-        });
-        if (mounted) {
-          _showSnack(context, 'Langganan perawatan diaktifkan.');
-          await _load();
-        }
-      } catch (error) {
-        if (mounted) _showSnack(context, error.toString(), error: true);
-      }
-    }
-    name.dispose();
-    price.dispose();
+    if (form == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.saveSubscription({
+        'name': form.name,
+        'plan_type': form.plan,
+        if (form.assetId != null) 'asset_id': form.assetId,
+        'price': form.price,
+        'next_service_at': toServerDate(form.next),
+      }),
+      success: 'Jadwal ${form.name} tersimpan.',
+    );
+    if (mounted) await reload();
   }
 
-  Future<void> _updateStatus(int id, String status) async {
-    try {
-      await context.read<SerfixProvider>().saveSubscription({
-        'subscription_id': id,
+  Future<void> _setStatus(MaintenanceSubscription item, String status) async {
+    final provider = context.read<SerfixProvider>();
+    await runWithFeedback(
+      context,
+      () => provider.saveSubscription({
+        'subscription_id': item.id,
         'status': status,
-      });
-      if (mounted) {
-        _showSnack(context, 'Status langganan diperbarui.');
-        await _load();
-      }
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
-    }
+      }),
+      success: switch (status) {
+        'paused' => 'Jadwal ${item.name} dijeda.',
+        'cancelled' => 'Jadwal ${item.name} dihentikan.',
+        _ => 'Jadwal ${item.name} berjalan lagi.',
+      },
+    );
+    if (mounted) await reload();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const SerfixAppBar(title: 'Langganan Perawatan'),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createSubscription,
-        icon: const Icon(Icons.autorenew),
-        label: const Text('Buat langganan'),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const SerfixAppBar(title: 'Jadwal perawatan rutin'),
+    floatingActionButton: data?.isEmpty ?? true
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: _create,
+            icon: const Icon(Icons.add),
+            label: const Text('Catat jadwal'),
+          ),
+    body: pageBody(
+      failedTitle: 'Jadwal belum bisa dimuat',
+      builder: (items) => items.isEmpty
+          ? SerfixEmptyState(
+              title: 'Belum ada jadwal',
+              message:
+                  'Catat kapan AC atau perangkat lain perlu dirawat '
+                  'lagi. Ini catatan untuk Anda sendiri; servisnya tetap '
+                  'Anda pesan seperti biasa.',
+              actionLabel: 'Catat jadwal',
+              onAction: _create,
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.x4,
+                AppSpacing.x4,
+                AppSpacing.x4,
+                96,
+              ),
+              itemCount: items.length,
+              separatorBuilder: (_, __) =>
+                  const SizedBox(height: AppSpacing.x2),
+              itemBuilder: (_, index) => _tile(items[index]),
+            ),
+    ),
+  );
+
+  Widget _tile(MaintenanceSubscription item) => Card(
+    child: ListTile(
+      leading: const Icon(Icons.event_repeat_outlined),
+      title: Text(item.name),
+      subtitle: Text(
+        [
+          joinFacts([
+            planLabel(item.planType),
+            item.assetName,
+            if (item.price > 0) 'sekitar ${formatRupiah(item.price)}',
+          ]),
+          _progress(item),
+        ].join('\n'),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _items.isEmpty
-              ? SerfixEmptyState(
-                  title: 'Belum ada langganan',
-                  message: 'Jadwalkan perawatan rutin AC atau elektronik Anda.',
-                  actionLabel: 'Buat langganan',
-                  onAction: _createSubscription,
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.x4, AppSpacing.x4, AppSpacing.x4, 96),
-                    itemCount: _items.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: AppSpacing.x2),
-                    itemBuilder: (_, index) {
-                      final item = _items[index];
-                      final id = item.id;
-                      final status = item.status;
-                      final next = item.nextServiceAt;
-                      return Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.event_repeat_outlined,
-                              color: AppColors.primary),
-                          title: Text(item.name),
-                          subtitle: Text(
-                            'Paket: ${item.planType} · ${_formatMoney(item.price)}'
-                            '${item.assetName != null ? '\nPerangkat: ${item.assetName}' : ''}'
-                            '\nJadwal berikutnya: ${next == null ? '-' : formatDate(next)} · Status: $status',
-                          ),
-                          isThreeLine: true,
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (val) => _updateStatus(id, val),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(value: 'active', child: Text('Aktifkan')),
-                              PopupMenuItem(value: 'paused', child: Text('Jeda')),
-                              PopupMenuItem(value: 'cancelled', child: Text('Batalkan')),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-    );
+      isThreeLine: true,
+      trailing: PopupMenuButton<String>(
+        tooltip: 'Pilihan untuk ${item.name}',
+        onSelected: (status) => _setStatus(item, status),
+        itemBuilder: (_) => [
+          if (item.status == 'active')
+            const PopupMenuItem(value: 'paused', child: Text('Jeda'))
+          else
+            const PopupMenuItem(value: 'active', child: Text('Lanjutkan')),
+          if (item.status != 'cancelled')
+            const PopupMenuItem(value: 'cancelled', child: Text('Hentikan')),
+        ],
+      ),
+    ),
+  );
+
+  static String _progress(MaintenanceSubscription item) {
+    final next = item.nextServiceAt;
+    if (item.status != 'active' || next == null) {
+      return planStatusLabel(item.status);
+    }
+    return next.isAfter(DateUtils.dateOnly(DateTime.now()))
+        ? 'Berikutnya ${formatDate(next)}'
+        : 'Sudah waktunya dirawat, sejak ${formatDate(next)}';
   }
 }
 
+typedef _PlanForm = ({
+  String name,
+  String plan,
+  int? assetId,
+  double price,
+  DateTime next,
+});
+
+class _PlanDialog extends StatefulWidget {
+  const _PlanDialog({required this.assets});
+
+  final List<CustomerAsset> assets;
+
+  @override
+  State<_PlanDialog> createState() => _PlanDialogState();
+}
+
+class _PlanDialogState extends State<_PlanDialog> {
+  static const _months = {'monthly': 1, 'quarterly': 3, 'yearly': 12};
+
+  final _name = TextEditingController();
+  final _price = TextEditingController();
+  String _plan = 'quarterly';
+  int? _assetId;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _price.dispose();
+    super.dispose();
+  }
+
+  /// Tanggal yang sama beberapa bulan lagi; 31 Januari menjadi 28 Februari.
+  DateTime get _next {
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month + _months[_plan]!);
+    final lastDay = DateUtils.getDaysInMonth(month.year, month.month);
+    return DateTime(month.year, month.month, math.min(now.day, lastDay));
+  }
+
+  @override
+  Widget build(BuildContext context) => FormDialog(
+    title: 'Catat jadwal perawatan',
+    submitLabel: 'Simpan',
+    onSubmit: () => Navigator.pop<_PlanForm>(context, (
+      name: _name.text.trim(),
+      plan: _plan,
+      assetId: _assetId,
+      price: (FormNumberField.valueOf(_price) ?? 0).toDouble(),
+      next: _next,
+    )),
+    children: [
+      FormTextField(
+        controller: _name,
+        label: 'Nama perawatan',
+        hint: 'Contoh: Cuci AC kamar',
+        maxLength: 160,
+      ),
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        initialValue: _plan,
+        decoration: InputDecoration(
+          labelText: 'Seberapa sering',
+          helperText: 'Berikutnya ${formatDate(_next)}.',
+        ),
+        items: [
+          for (final plan in _months.keys)
+            DropdownMenuItem(value: plan, child: Text(planLabel(plan))),
+        ],
+        onChanged: (value) => setState(() => _plan = value ?? _plan),
+      ),
+      if (widget.assets.isNotEmpty)
+        DropdownButtonFormField<int?>(
+          isExpanded: true,
+          initialValue: _assetId,
+          decoration: const InputDecoration(labelText: 'Perangkat'),
+          items: [
+            const DropdownMenuItem<int?>(
+              value: null,
+              child: Text('Tidak untuk satu perangkat'),
+            ),
+            for (final asset in widget.assets)
+              DropdownMenuItem<int?>(value: asset.id, child: Text(asset.name)),
+          ],
+          onChanged: (value) => setState(() => _assetId = value),
+        ),
+      FormNumberField(
+        controller: _price,
+        label: 'Perkiraan biaya',
+        prefix: 'Rp ',
+        optional: true,
+      ),
+    ],
+  );
+}
+
 // ============================================================================
-// 4. Kelola Voucher Promo (Admin / Manajer)
+// 4. Voucher untuk pelanggan (admin dan manajer)
 // ============================================================================
 
 class AdminVouchersPage extends StatefulWidget {
@@ -755,154 +867,205 @@ class AdminVouchersPage extends StatefulWidget {
   State<AdminVouchersPage> createState() => _AdminVouchersPageState();
 }
 
-class _AdminVouchersPageState extends State<AdminVouchersPage> {
-  List<Voucher> _vouchers = [];
-  bool _loading = true;
+class _AdminVouchersPageState extends State<AdminVouchersPage>
+    with PageData<List<Voucher>, AdminVouchersPage> {
+  @override
+  Future<List<Voucher>> fetch() => context.read<SerfixProvider>().getVouchers();
+
+  Future<void> _create() async {
+    final provider = context.read<SerfixProvider>();
+    final form = await showDialog<_VoucherForm>(
+      context: context,
+      builder: (_) => const _VoucherDialog(),
+    );
+    if (form == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.saveVoucher({
+        'code': form.code,
+        'name': form.name,
+        'discount_type': form.type,
+        'discount_value': form.value,
+        'minimum_amount': form.minimum,
+        'usage_limit': form.limit,
+      }),
+      success:
+          'Voucher ${form.code.toUpperCase()} sudah bisa dipakai '
+          'pelanggan.',
+    );
+    if (mounted) await reload();
+  }
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final list = await context.read<SerfixProvider>().getVouchers();
-      if (mounted) setState(() => _vouchers = list);
-    } catch (error) {
-      if (mounted) _showSnack(context, error.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _createVoucher() async {
-    // Diambil sebelum dialog agar context tidak dipakai setelah await.
-    final serfix = context.read<SerfixProvider>();
-    final code = TextEditingController();
-    final name = TextEditingController();
-    final value = TextEditingController(text: '25000');
-    final minAmount = TextEditingController(text: '100000');
-    final limit = TextEditingController(text: '50');
-    String type = 'fixed';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Tambah / Ubah Voucher'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: code,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Kode (mis. HEMAT25)'),
-                ),
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Nama promo'),
-                ),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: type,
-                  decoration: const InputDecoration(labelText: 'Tipe diskon'),
-                  items: const [
-                    DropdownMenuItem(value: 'fixed', child: Text('Nominal (Rp)')),
-                    DropdownMenuItem(value: 'percent', child: Text('Persentase (%)')),
-                  ],
-                  onChanged: (v) => setDialogState(() => type = v ?? 'fixed'),
-                ),
-                TextField(
-                  controller: value,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Nilai diskon'),
-                ),
-                TextField(
-                  controller: minAmount,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Minimal transaksi'),
-                ),
-                TextField(
-                  controller: limit,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Batas pemakaian (opsional)'),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const SerfixAppBar(title: 'Voucher'),
+    floatingActionButton: data?.isEmpty ?? true
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: _create,
+            icon: const Icon(Icons.add),
+            label: const Text('Buat voucher'),
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Batal')),
-            FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Simpan')),
-          ],
+    body: pageBody(
+      failedTitle: 'Voucher belum bisa dimuat',
+      builder: (vouchers) => vouchers.isEmpty
+          ? SerfixEmptyState(
+              title: 'Belum ada voucher',
+              message:
+                  'Buat kode potongan harga. Kodenya langsung '
+                  'terlihat oleh semua pelanggan di halaman Voucher dan '
+                  'poin.',
+              actionLabel: 'Buat voucher',
+              onAction: _create,
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.x4,
+                AppSpacing.x4,
+                AppSpacing.x4,
+                96,
+              ),
+              itemCount: vouchers.length,
+              separatorBuilder: (_, __) =>
+                  const SizedBox(height: AppSpacing.x2),
+              itemBuilder: (_, index) => _tile(vouchers[index]),
+            ),
+    ),
+  );
+
+  Widget _tile(Voucher voucher) {
+    final limit = voucher.usageLimit;
+    final expiresAt = voucher.expiresAt;
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.confirmation_number_outlined),
+        title: Text(voucher.code),
+        subtitle: Text(
+          [
+            voucher.name,
+            joinFacts([
+              _discount(voucher),
+              if (voucher.minimumAmount > 0)
+                'layanan mulai ${formatRupiah(voucher.minimumAmount)}',
+            ]),
+            joinFacts([
+              limit == null
+                  ? 'Dipakai ${voucher.usedCount} kali'
+                  : 'Dipakai ${voucher.usedCount} dari $limit kali',
+              if (expiresAt != null)
+                expiresAt.isBefore(DateTime.now())
+                    ? 'sudah lewat ${formatDate(expiresAt)}'
+                    : 'sampai ${formatDate(expiresAt)}',
+            ]),
+          ].join('\n'),
         ),
+        isThreeLine: true,
       ),
     );
-    if (ok == true) {
-      try {
-        await serfix.saveVoucher({
-          'code': code.text.trim(),
-          'name': name.text.trim(),
-          'discount_type': type,
-          'discount_value': double.tryParse(value.text) ?? 0,
-          'minimum_amount': double.tryParse(minAmount.text) ?? 0,
-          'usage_limit': int.tryParse(limit.text),
-        });
-        if (mounted) {
-          _showSnack(context, 'Voucher disimpan.');
-          await _load();
-        }
-      } catch (error) {
-        if (mounted) _showSnack(context, error.toString(), error: true);
-      }
+  }
+}
+
+typedef _VoucherForm = ({
+  String code,
+  String name,
+  String type,
+  int value,
+  int minimum,
+  int? limit,
+});
+
+class _VoucherDialog extends StatefulWidget {
+  const _VoucherDialog();
+
+  @override
+  State<_VoucherDialog> createState() => _VoucherDialogState();
+}
+
+class _VoucherDialogState extends State<_VoucherDialog> {
+  final _code = TextEditingController();
+  final _name = TextEditingController();
+  final _value = TextEditingController();
+  final _minimum = TextEditingController();
+  final _limit = TextEditingController();
+  String _type = 'fixed';
+
+  @override
+  void dispose() {
+    for (final controller in [_code, _name, _value, _minimum, _limit]) {
+      controller.dispose();
     }
-    code.dispose();
-    name.dispose();
-    value.dispose();
-    minAmount.dispose();
-    limit.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const SerfixAppBar(title: 'Kelola Voucher Promo'),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createVoucher,
-        icon: const Icon(Icons.add),
-        label: const Text('Buat voucher'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.x4, AppSpacing.x4, AppSpacing.x4, 96),
-                itemCount: _vouchers.length,
-                itemBuilder: (_, index) {
-                  final v = _vouchers[index];
-                  final isPercent = v.isPercent;
-                  final val = v.discountValue;
-                  return Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.confirmation_number_outlined,
-                          color: AppColors.primary),
-                      title: Text('${v.code} · ${v.name}'),
-                      subtitle: Text(
-                        'Diskon ${isPercent ? '${_percent(val)}%' : _formatMoney(val)} · '
-                        'Terpakai ${v.usedCount}/${v.usageLimit ?? '∞'}',
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
+    final percent = _type == 'percent';
+    return FormDialog(
+      title: 'Buat voucher',
+      submitLabel: 'Simpan',
+      onSubmit: () => Navigator.pop<_VoucherForm>(context, (
+        code: _code.text.trim(),
+        name: _name.text.trim(),
+        type: _type,
+        value: FormNumberField.valueOf(_value)!,
+        minimum: FormNumberField.valueOf(_minimum) ?? 0,
+        limit: FormNumberField.valueOf(_limit),
+      )),
+      children: [
+        FormTextField(
+          controller: _code,
+          label: 'Kode',
+          hint: 'Contoh: HEMAT25',
+          helper:
+              'Huruf, angka, dan tanda hubung. Kalau kodenya sudah ada, '
+              'voucher yang lama diganti.',
+          maxLength: 40,
+          capitalization: TextCapitalization.characters,
+          validator: (value) => RegExp(r'^[A-Za-z0-9-]+$').hasMatch(value)
+              ? null
+              : 'Pakai huruf, angka, atau tanda hubung saja',
+        ),
+        FormTextField(
+          controller: _name,
+          label: 'Nama voucher',
+          hint: 'Contoh: Promo musim hujan',
+          maxLength: 160,
+        ),
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: _type,
+          decoration: const InputDecoration(labelText: 'Bentuk potongan'),
+          items: const [
+            DropdownMenuItem(value: 'fixed', child: Text('Rupiah')),
+            DropdownMenuItem(value: 'percent', child: Text('Persen')),
+          ],
+          onChanged: (value) => setState(() => _type = value ?? _type),
+        ),
+        FormNumberField(
+          controller: _value,
+          label: 'Besar potongan',
+          prefix: percent ? null : 'Rp ',
+          suffix: percent ? '%' : null,
+          min: 1,
+          max: percent ? 100 : null,
+        ),
+        FormNumberField(
+          controller: _minimum,
+          label: 'Harga layanan minimal',
+          prefix: 'Rp ',
+          optional: true,
+        ),
+        FormNumberField(
+          controller: _limit,
+          label: 'Batas pemakaian',
+          suffix: 'kali',
+          helper:
+              'Total untuk semua pelanggan. Kosongkan kalau tidak '
+              'dibatasi.',
+          optional: true,
+          min: 1,
+        ),
+      ],
     );
   }
 }

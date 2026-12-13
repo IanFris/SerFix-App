@@ -34,15 +34,56 @@ TimeOfDay parseAreaTime(Object? value, TimeOfDay fallback) {
   return hour == null ? fallback : TimeOfDay(hour: hour, minute: minute ?? 0);
 }
 
+/// Hari buka sebagai angka hari seperti [DateTime.weekday] (Senin = 1).
+///
+/// Menerima daftar "Senin,Selasa" maupun rentang "Senin-Sabtu". Kosong, atau
+/// tulisan yang tidak dikenali, dianggap buka setiap hari.
+Set<int> operatingWeekdays(String days) {
+  int? weekdayOf(String name) {
+    final index = bookingFullDayNames
+        .indexWhere((day) => day.toLowerCase() == name.trim().toLowerCase());
+    return index < 0 ? null : index + 1;
+  }
+
+  final result = <int>{};
+  for (final part in days.split(',')) {
+    final ends = part.split('-');
+    final first = weekdayOf(ends.first);
+    final last = weekdayOf(ends.last);
+    if (first == null || last == null) continue;
+    var day = first;
+    result.add(day);
+    while (day != last) {
+      day = day % DateTime.daysPerWeek + 1;
+      result.add(day);
+    }
+  }
+  return result.isEmpty
+      ? {for (var day = 1; day <= DateTime.daysPerWeek; day++) day}
+      : result;
+}
+
+/// Hari buka untuk dibaca: "Setiap hari", "Senin–Sabtu", atau "Sen, Rab".
+String operatingDaysLabel(String days) {
+  final open = operatingWeekdays(days).toList()..sort();
+  if (open.length == DateTime.daysPerWeek) return 'Setiap hari';
+  final consecutive = open.last - open.first == open.length - 1;
+  return consecutive && open.length > 2
+      ? '${bookingFullDayNames[open.first - 1]}–'
+          '${bookingFullDayNames[open.last - 1]}'
+      : open.map((day) => bookingDayNames[day - 1]).join(', ');
+}
+
 /// Apakah [area] beroperasi pada [date]. Area tanpa daftar hari dianggap buka
 /// setiap hari.
-bool isAreaOperatingDay(ServiceArea? area, DateTime date) {
-  final days = area?.operatingDays ?? '';
-  if (days.trim().isEmpty) return true;
-  return days
-      .split(',')
-      .map((day) => day.trim().toLowerCase())
-      .contains(bookingFullDayNames[date.weekday - 1].toLowerCase());
+bool isAreaOperatingDay(ServiceArea? area, DateTime date) =>
+    operatingWeekdays(area?.operatingDays ?? '').contains(date.weekday);
+
+/// Jam [time] pada [date] sudah lewat, atau kurang dari satu jam lagi.
+bool isSlotPast(DateTime date, TimeOfDay time, {DateTime? now}) {
+  final earliest = (now ?? DateTime.now()).add(const Duration(hours: 1));
+  return !DateTime(date.year, date.month, date.day, time.hour, time.minute)
+      .isAfter(earliest);
 }
 
 /// Slot per jam di dalam jam operasional [area], menyisakan durasi servis
@@ -58,15 +99,12 @@ List<BookingSlot> bookingSlots({
   final close = parseAreaTime(area?.closingTime, bookingDefaultClosing);
   final latestStart =
       close.hour * 60 + close.minute - durationMinutes.clamp(30, 480);
-  final earliest = (now ?? DateTime.now()).add(const Duration(hours: 1));
   final slots = <BookingSlot>[];
   for (var minutes = open.hour * 60 + open.minute;
       minutes <= latestStart;
       minutes += 60) {
     final time = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
-    final at =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    slots.add((time, at.isAfter(earliest)));
+    slots.add((time, !isSlotPast(date, time, now: now)));
   }
   return slots;
 }

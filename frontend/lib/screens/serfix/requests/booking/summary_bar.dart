@@ -5,10 +5,9 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../providers/serfix_provider.dart';
 import '../../../../widgets/serfix_components.dart';
 import '../../serfix_helpers.dart';
-import 'booking_schedule.dart';
 
-/// Ringkasan sticky di bawah form: estimasi biaya, jadwal, dan satu tombol
-/// kirim.
+/// Ringkasan yang selalu terlihat di bawah form: perkiraan biaya, jadwal, dan
+/// satu tombol kirim.
 class BookingSummaryBar extends StatelessWidget {
   const BookingSummaryBar({
     super.key,
@@ -55,7 +54,7 @@ class BookingSummaryBar extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Estimasi biaya mulai',
+                          Text('Perkiraan biaya',
                               style: theme.textTheme.bodySmall),
                           Text(
                             category == null
@@ -67,8 +66,8 @@ class BookingSummaryBar extends StatelessWidget {
                           if (discount > 0)
                             Text(
                               'Hemat ${formatRupiah(discount)} ($voucherCode)',
-                              style: theme.textTheme.labelSmall
-                                  ?.copyWith(color: AppColors.success),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.successOn(theme.brightness)),
                             ),
                         ],
                       ),
@@ -78,8 +77,7 @@ class BookingSummaryBar extends StatelessWidget {
                       child: Text(
                         scheduledAt == null
                             ? 'Jadwal belum dipilih'
-                            : '${bookingFullDayNames[scheduledAt.weekday - 1]}, '
-                                '${formatDateTime(scheduledAt)}',
+                            : friendlySchedule(scheduledAt),
                         textAlign: TextAlign.end,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: scheduledAt == null
@@ -95,15 +93,14 @@ class BookingSummaryBar extends StatelessWidget {
               const SizedBox(height: AppSpacing.x3),
               SerfixPrimaryButton(
                 label: 'Kirim pesanan',
-                icon: Icons.send_outlined,
                 isLoading: saving,
                 onPressed: saving ? null : onSubmit,
               ),
               const SizedBox(height: AppSpacing.x2),
               Text(
-                'Harga akhir mengikuti diagnosis teknisi. Setiap '
-                'perubahan biaya menunggu persetujuan Anda, dan pesanan '
-                'dapat dibatalkan sebelum pekerjaan dimulai.',
+                'Biaya bisa berubah setelah diperiksa, tetapi selalu menunggu '
+                'persetujuan Anda dulu. Selama teknisi belum ditugaskan, '
+                'pesanan bisa langsung dibatalkan.',
                 style: theme.textTheme.bodySmall,
               ),
             ],

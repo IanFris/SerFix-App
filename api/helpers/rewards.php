@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/format.php';
+
 /**
  * Validasi kode voucher dan hitung potongan harga.
  * Mengembalikan array ['voucher' => row, 'discount' => float] atau null bila tidak valid.
@@ -9,7 +11,7 @@ function serfixValidateVoucher(PDO $db, string $rawCode, float $amount, ?string 
 {
     $code = strtoupper(preg_replace('/[^A-Za-z0-9-]/', '', trim($rawCode)) ?? '');
     if ($code === '') {
-        $error = 'Kode voucher wajib diisi.';
+        $error = 'Tulis dulu kode vouchernya.';
         return null;
     }
     $stmt = $db->prepare(
@@ -20,28 +22,25 @@ function serfixValidateVoucher(PDO $db, string $rawCode, float $amount, ?string 
     $stmt->execute([':code' => $code]);
     $voucher = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$voucher) {
-        $error = 'Kode voucher tidak ditemukan atau tidak aktif.';
+        $error = 'Kode voucher ini tidak ditemukan atau sudah tidak berlaku.';
         return null;
     }
     $now = new DateTimeImmutable();
     if (!empty($voucher['starts_at']) && new DateTimeImmutable((string)$voucher['starts_at']) > $now) {
-        $error = 'Voucher belum memasuki masa berlaku.';
+        $error = sprintf('Voucher ini baru berlaku mulai %s.', formatDay((string)$voucher['starts_at']));
         return null;
     }
     if (!empty($voucher['expires_at']) && new DateTimeImmutable((string)$voucher['expires_at']) < $now) {
-        $error = 'Voucher sudah kedaluwarsa.';
+        $error = sprintf('Voucher ini hanya berlaku sampai %s.', formatDay((string)$voucher['expires_at']));
         return null;
     }
     if ($voucher['usage_limit'] !== null && (int)$voucher['used_count'] >= (int)$voucher['usage_limit']) {
-        $error = 'Kuota pemakaian voucher sudah habis.';
+        $error = 'Voucher ini sudah habis dipakai.';
         return null;
     }
     $minAmount = (float)$voucher['minimum_amount'];
     if ($amount < $minAmount) {
-        $error = sprintf(
-            'Minimal transaksi untuk voucher ini adalah Rp%s.',
-            number_format($minAmount, 0, ',', '.')
-        );
+        $error = sprintf('Voucher ini berlaku untuk biaya mulai %s.', formatRupiah($minAmount));
         return null;
     }
     $value = (float)$voucher['discount_value'];
@@ -84,7 +83,7 @@ function serfixAwardLoyaltyAndReferral(PDO $db, int $customerId, int $requestId,
     )->execute([
         ':id' => $customerId,
         ':points' => $points,
-        ':reason' => sprintf('Pembayaran servis #%d', $requestId),
+        ':reason' => sprintf('Pembayaran pesanan #%d', $requestId),
         ':request_id' => $requestId,
     ]);
 
@@ -122,7 +121,7 @@ function serfixAwardLoyaltyAndReferral(PDO $db, int $customerId, int $requestId,
         )->execute([
             ':id' => $referrerId,
             ':points' => $reward,
-            ':reason' => 'Bonus referral pelanggan baru',
+            ':reason' => 'Bonus ajak teman',
             ':request_id' => $requestId,
         ]);
     }

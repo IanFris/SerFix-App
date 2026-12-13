@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
@@ -12,49 +13,85 @@ Future<void> openRequestInvoice(BuildContext context, SerfixProvider provider,
     SerfixRequest request) async {
   try {
     final invoice = await provider.getInvoice(request.id);
-    if (invoice == null || !context.mounted) return;
+    if (!context.mounted) return;
+    if (invoice == null) {
+      showSerfixMessage(context, 'Nota untuk pesanan ini belum tersedia.',
+          error: true);
+      return;
+    }
     await Printing.layoutPdf(
-      name: 'SerFix-Invoice-${request.id}.pdf',
-      onLayout: (_) async {
-        final pdf = pw.Document();
-        pdf.addPage(
-          pw.Page(
-            pageFormat: PdfPageFormat.a4,
-            build: (_) => pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text('SERFIX - INVOICE',
-                    style: const pw.TextStyle(
-                        fontSize: 22, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 12),
-                pw.Text('Invoice: SF-${request.id}'),
-                pw.Text('Pelanggan: ${invoice.customerName}'),
-                pw.Text('Perangkat: ${invoice.deviceName}'),
-                pw.Text('Layanan: ${invoice.serviceName}'),
-                pw.SizedBox(height: 16),
-                ...invoice.lines
-                    .map((line) => pw.Text('- ${line.name} x${line.quantity} '
-                        '= ${formatRupiah(line.total)}')),
-                pw.SizedBox(height: 16),
-                pw.Text(
-                  'Total: ${formatRupiah(invoice.finalAmount ?? 0)}',
-                  style: const pw.TextStyle(
-                      fontSize: 16, fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 24),
-                pw.Text(
-                    'Garansi dan rincian teknis tercantum pada sistem SerFix.',
-                    style: const pw.TextStyle(fontSize: 10)),
-              ],
-            ),
-          ),
-        );
-        return pdf.save();
-      },
+      name: 'Nota-SerFix-${request.id}.pdf',
+      onLayout: (_) => buildInvoicePdf(request, invoice),
     );
   } catch (error) {
-    if (context.mounted) {
-      showSerfixMessage(context, error.toString(), error: true);
-    }
+    if (context.mounted) showSerfixError(context, error);
   }
+}
+
+/// Isi PDF nota. Font bawaan PDF hanya punya huruf Latin dasar, jadi tanda
+/// seperti "–" sengaja tidak dipakai di sini.
+///
+/// Total akhir = jasa servis + sparepart - potongan voucher, sama seperti
+/// hitungan server, sehingga jasa servisnya bisa dihitung dari yang lain.
+Future<Uint8List> buildInvoicePdf(SerfixRequest request, Invoice invoice) {
+  final total = invoice.finalAmount ?? 0;
+  final discount = request.discountAmount;
+  final partsTotal =
+      invoice.lines.fold<double>(0, (sum, line) => sum + line.total);
+  final service = total - partsTotal + discount;
+  pw.Widget row(String label, String value, {bool bold = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 3),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Expanded(child: pw.Text(label)),
+            pw.Text(
+              value,
+              style: bold
+                  ? const pw.TextStyle(fontWeight: pw.FontWeight.bold)
+                  : null,
+            ),
+          ],
+        ),
+      );
+
+  final pdf = pw.Document(title: 'Nota SerFix ${request.id}')
+    ..addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'Nota servis SerFix',
+              style: const pw.TextStyle(
+                  fontSize: 22, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 12),
+            row('Pesanan', '#${request.id}'),
+            row('Tanggal servis', formatDate(request.scheduledAt)),
+            row('Pelanggan', invoice.customerName),
+            row('Layanan', invoice.serviceName),
+            row('Perangkat', invoice.deviceName),
+            pw.Divider(height: 24),
+            if (service > 0) row('Jasa servis', formatRupiah(service)),
+            for (final line in invoice.lines)
+              row('${line.name} (${line.quantity} buah)',
+                  formatRupiah(line.total)),
+            if (discount > 0)
+              row('Potongan voucher ${request.voucherCode ?? ''}'.trimRight(),
+                  '- ${formatRupiah(discount)}'),
+            pw.Divider(height: 24),
+            row('Total', formatRupiah(total), bold: true),
+            pw.SizedBox(height: 24),
+            pw.Text(
+              'Masa garansi dan catatan teknisi bisa dilihat di aplikasi '
+              'SerFix.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+          ],
+        ),
+      ),
+    );
+  return pdf.save();
 }

@@ -39,12 +39,14 @@ class BookingProblemStep extends StatelessWidget {
           controller: deviceController,
           label: 'Perangkat',
           hint: 'Contoh: AC Daikin 1 PK',
+          maxLength: 160,
         ),
         BookingTextField(
           controller: issueController,
           label: 'Keluhan',
           hint: 'Contoh: AC menyala tapi tidak dingin',
           maxLines: 3,
+          maxLength: 5000,
         ),
         const SizedBox(height: AppSpacing.x3),
         Align(

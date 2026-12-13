@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $user['role'] !== 'admin') {
-    sendResponse('error', 'Hanya admin yang dapat mengelola stok sparepart.', null, 403);
+    sendResponse('error', 'Stok sparepart hanya bisa diatur admin.', null, 403);
 }
 
 $input = getRequestData();
@@ -42,11 +42,18 @@ if ($action === 'stock_adjust') {
     $type = (string)($input['type'] ?? '');
     $quantity = filter_var($input['quantity'] ?? null, FILTER_VALIDATE_INT);
     $unitCost = filter_var($input['unit_cost'] ?? null, FILTER_VALIDATE_FLOAT);
-    if ($partId === false || $partId === null || $quantity === false ||
-        $quantity === null || $quantity < 1 ||
-        !in_array($type, ['in', 'out', 'adjustment', 'return'], true) ||
-        $unitCost === false || $unitCost === null || $unitCost < 0) {
-        sendResponse('error', 'Data transaksi stok tidak valid.', null, 400);
+    // Koreksi stok mengisi jumlah yang benar-benar ada, jadi boleh 0.
+    $minimum = $type === 'adjustment' ? 0 : 1;
+    $problem = match (true) {
+        !$partId => 'Sparepart ini sudah tidak ada. Muat ulang daftarnya.',
+        !in_array($type, ['in', 'out', 'adjustment', 'return'], true) => 'Pilih dulu jenis perubahannya.',
+        $quantity === false || $quantity === null || $quantity < $minimum =>
+            sprintf('Isi jumlahnya, minimal %d.', $minimum),
+        $unitCost === false || $unitCost === null || $unitCost < 0 => 'Isi harga belinya, minimal Rp 0.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
 
     $db->beginTransaction();
@@ -56,7 +63,7 @@ if ($action === 'stock_adjust') {
         $row = $part->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
             $db->rollBack();
-            sendResponse('error', 'Sparepart tidak ditemukan.', null, 404);
+            sendResponse('error', 'Sparepart ini sudah tidak ada. Muat ulang daftarnya.', null, 404);
         }
         $current = (int)$row['stock_quantity'];
         $next = $type === 'out' ? $current - $quantity : $current + $quantity;
@@ -65,7 +72,8 @@ if ($action === 'stock_adjust') {
         }
         if ($next < 0) {
             $db->rollBack();
-            sendResponse('error', 'Stok tidak mencukupi untuk transaksi keluar.', null, 409);
+            sendResponse('error', sprintf('Stoknya tinggal %d, tidak cukup untuk mengeluarkan %d.',
+                $current, $quantity), null, 409);
         }
         $db->prepare('UPDATE parts SET stock_quantity = :stock WHERE id = :id')
            ->execute([':stock' => $next, ':id' => $partId]);
@@ -86,7 +94,7 @@ if ($action === 'stock_adjust') {
     } catch (Throwable $exception) {
         if ($db->inTransaction()) $db->rollBack();
         error_log('SerFix stock transaction: ' . $exception->getMessage());
-        sendResponse('error', 'Transaksi stok gagal disimpan.', null, 500);
+        sendResponse('error', 'Perubahan stok belum tersimpan. Coba lagi.', null, 500);
     }
 }
 
@@ -97,11 +105,18 @@ $quantity = filter_var($input['stock_quantity'] ?? null, FILTER_VALIDATE_INT);
 $minimumStock = filter_var($input['minimum_stock'] ?? 3, FILTER_VALIDATE_INT);
 $price = filter_var($input['unit_price'] ?? null, FILTER_VALIDATE_FLOAT);
 $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
-if ($sku === '' || strlen($sku) > 60 || $name === '' || mb_strlen($name) > 150 ||
-    mb_strlen($description) > 500 || $quantity === false || $quantity === null ||
-    $quantity < 0 || $minimumStock === false || $minimumStock === null ||
-    $minimumStock < 0 || $price === false || $price === null || $price < 0) {
-    sendResponse('error', 'SKU, nama, stok, dan harga sparepart wajib valid.', null, 400);
+$problem = match (true) {
+    $name === '' || mb_strlen($name) > 150 => 'Isi dulu nama sparepartnya, maksimal 150 karakter.',
+    $sku === '' || strlen($sku) > 60 => 'Isi dulu kode barangnya, maksimal 60 karakter.',
+    mb_strlen($description) > 500 => 'Keterangannya maksimal 500 karakter.',
+    $quantity === false || $quantity === null || $quantity < 0 => 'Isi jumlah stoknya, minimal 0.',
+    $minimumStock === false || $minimumStock === null || $minimumStock < 0 =>
+        'Isi batas stok menipisnya, minimal 0.',
+    $price === false || $price === null || $price < 0 => 'Isi harganya, minimal Rp 0.',
+    default => null,
+};
+if ($problem !== null) {
+    sendResponse('error', $problem, null, 400);
 }
 
 try {
@@ -136,13 +151,18 @@ try {
         ':id' => $id,
     ]);
     if (!$stmt->rowCount()) {
-        sendResponse('error', 'Sparepart tidak ditemukan atau tidak ada perubahan.', null, 404);
+        // rowCount juga 0 bila disimpan tanpa perubahan; itu bukan kesalahan.
+        $exists = $db->prepare('SELECT 1 FROM parts WHERE id = :id AND is_active = 1');
+        $exists->execute([':id' => $id]);
+        if ($exists->fetchColumn() === false) {
+            sendResponse('error', 'Sparepart ini sudah tidak ada. Muat ulang daftarnya.', null, 404);
+        }
     }
     sendResponse('success', 'Sparepart berhasil diperbarui.', null);
 } catch (PDOException $exception) {
     if ((string)$exception->getCode() === '23000') {
-        sendResponse('error', 'SKU sparepart sudah digunakan.', null, 409);
+        sendResponse('error', 'Kode barang itu sudah dipakai sparepart lain.', null, 409);
     }
     error_log('SerFix parts: ' . $exception->getMessage());
-    sendResponse('error', 'Data sparepart gagal disimpan.', null, 500);
+    sendResponse('error', 'Sparepart ini belum tersimpan. Coba lagi.', null, 500);
 }

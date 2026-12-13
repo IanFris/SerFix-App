@@ -33,23 +33,26 @@ if ($action === 'update_technician') {
     $phone = trim((string)($input['phone'] ?? ''));
     $available = filter_var($input['is_available'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
     $skills = $input['skill_ids'] ?? [];
-    if ($staffId === false || $staffId === null || $staffId < 1 ||
-        $area === '' || mb_strlen($area) > 120 || mb_strlen($phone) > 30 ||
-        $available === null || !is_array($skills)) {
-        sendResponse('error', 'Profil teknisi tidak valid.', null, 400);
+    $problem = match (true) {
+        !$staffId || $staffId < 1 => 'Teknisi ini tidak ditemukan. Muat ulang daftarnya.',
+        $area === '' || mb_strlen($area) > 120 => 'Pilih dulu area kerjanya.',
+        mb_strlen($phone) > 30 => 'Nomor HP maksimal 30 karakter.',
+        $available === null => 'Pilih dulu teknisinya aktif atau tidak.',
+        !is_array($skills) || $skills === [] => 'Pilih minimal satu keahlian.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $skillIds = [];
     foreach ($skills as $skillId) {
         $validId = filter_var($skillId, FILTER_VALIDATE_INT);
         if ($validId === false || $validId === null || $validId < 1) {
-            sendResponse('error', 'Keahlian teknisi tidak valid.', null, 400);
+            sendResponse('error', 'Salah satu keahlian tidak ada di daftar layanan. Muat ulang halaman ini.', null, 400);
         }
         $skillIds[] = (int)$validId;
     }
     $skillIds = array_values(array_unique($skillIds));
-    if ($skillIds === []) {
-        sendResponse('error', 'Teknisi harus memiliki minimal satu keahlian.', null, 400);
-    }
     $db->beginTransaction();
     try {
         $profile = $db->prepare(
@@ -70,7 +73,7 @@ if ($action === 'update_technician') {
             $exists->execute([':id' => $staffId]);
             if ($exists->fetchColumn() === false) {
                 $db->rollBack();
-                sendResponse('error', 'Profil teknisi tidak ditemukan.', null, 404);
+                sendResponse('error', 'Teknisi ini tidak ditemukan. Muat ulang daftarnya.', null, 404);
             }
         }
         $db->prepare('DELETE FROM technician_skills WHERE technician_id = :id')
@@ -92,14 +95,14 @@ if ($action === 'update_technician') {
             $db->rollBack();
         }
         if ((string)$exception->getCode() === '23000') {
-            sendResponse('error', 'Salah satu keahlian tidak tersedia.', null, 409);
+            sendResponse('error', 'Salah satu keahlian tidak ada di daftar layanan. Muat ulang halaman ini.', null, 409);
         }
         error_log('SerFix technician update: ' . $exception->getMessage());
-        sendResponse('error', 'Profil teknisi gagal diperbarui.', null, 500);
+        sendResponse('error', 'Perubahan teknisi ini belum tersimpan. Coba lagi.', null, 500);
     }
 }
 if ($action !== 'create') {
-    sendResponse('error', 'Aksi staf tidak dikenal.', null, 400);
+    sendResponse('error', 'Aksi tidak dikenal.', null, 400);
 }
 $name = trim((string)($input['name'] ?? ''));
 $email = strtolower(trim((string)($input['email'] ?? '')));
@@ -108,27 +111,34 @@ $role = $input['role'] ?? '';
 $area = trim((string)($input['service_area'] ?? ''));
 $phone = trim((string)($input['phone'] ?? ''));
 $skills = $input['skill_ids'] ?? [];
-if (!is_string($password) || $name === '' || mb_strlen($name) > 100 ||
-    !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 150 ||
-    strlen($password) < 8 || strlen($password) > 72 ||
-    !in_array($role, ['technician', 'admin', 'manager'], true) ||
-    ($role === 'technician' && ($area === '' || mb_strlen($area) > 120 || !is_array($skills))) ||
-    mb_strlen($phone) > 30) {
-    sendResponse('error', 'Data staf tidak valid. Password minimal 8 karakter; teknisi wajib memiliki area dan keahlian.', null, 400);
+if (!is_array($skills)) {
+    $skills = [];
+}
+$problem = match (true) {
+    $name === '' || mb_strlen($name) > 100 => 'Isi dulu namanya, maksimal 100 karakter.',
+    !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 150 =>
+        'Tulis email lengkap, misalnya nama@email.com.',
+    !is_string($password) || strlen($password) < 8 || strlen($password) > 72 =>
+        'Password harus 8 sampai 72 karakter.',
+    !in_array($role, ['technician', 'admin', 'manager'], true) => 'Pilih dulu perannya.',
+    mb_strlen($phone) > 30 => 'Nomor HP maksimal 30 karakter.',
+    $role === 'technician' && ($area === '' || mb_strlen($area) > 120) => 'Pilih dulu area kerja teknisinya.',
+    $role === 'technician' && $skills === [] => 'Pilih minimal satu keahlian untuk teknisinya.',
+    default => null,
+};
+if ($problem !== null) {
+    sendResponse('error', $problem, null, 400);
 }
 
 $skillIds = [];
 foreach ($skills as $skillId) {
     $validId = filter_var($skillId, FILTER_VALIDATE_INT);
     if ($validId === false || $validId === null || $validId < 1) {
-        sendResponse('error', 'Daftar keahlian tidak valid.', null, 400);
+        sendResponse('error', 'Salah satu keahlian tidak ada di daftar layanan. Muat ulang halaman ini.', null, 400);
     }
     $skillIds[] = (int)$validId;
 }
 $skillIds = array_values(array_unique($skillIds));
-if ($role === 'technician' && $skillIds === []) {
-    sendResponse('error', 'Teknisi harus memiliki minimal satu keahlian.', null, 400);
-}
 
 $db->beginTransaction();
 try {
@@ -163,8 +173,11 @@ try {
         $db->rollBack();
     }
     if ((string)$exception->getCode() === '23000') {
-        sendResponse('error', 'Email sudah terdaftar atau keahlian tidak valid.', null, 409);
+        // 1062 = email kembar; sisanya keahlian yang layanannya tidak ada.
+        sendResponse('error', (int)($exception->errorInfo[1] ?? 0) === 1062
+            ? 'Email ini sudah dipakai akun lain.'
+            : 'Salah satu keahlian tidak ada di daftar layanan. Muat ulang halaman ini.', null, 409);
     }
     error_log('SerFix staff create: ' . $exception->getMessage());
-    sendResponse('error', 'Akun staf gagal dibuat.', null, 500);
+    sendResponse('error', 'Akun ini belum dibuat. Coba lagi.', null, 500);
 }

@@ -33,10 +33,17 @@ $duration = filter_var($input['default_duration_minutes'] ?? 120, FILTER_VALIDAT
 $warranty = filter_var($input['warranty_months'] ?? 0, FILTER_VALIDATE_INT);
 $isActive = array_key_exists('is_active', $input) ? (bool)$input['is_active'] : true;
 
-if ($name === '' || $slug === '' || $baseFee === false || $baseFee < 0 ||
-    $duration === false || $duration < 30 || $duration > 720 ||
-    $warranty === false || $warranty < 0 || $warranty > 60) {
-    sendResponse('error', 'Data kategori layanan tidak valid.', null, 400);
+$problem = match (true) {
+    $name === '' => 'Isi dulu nama layanannya.',
+    $slug === '' => 'Nama layanan harus memuat huruf atau angka.',
+    $baseFee === false || $baseFee < 0 => 'Isi harga dasarnya, minimal Rp 0.',
+    $duration === false || $duration < 30 || $duration > 720 =>
+        'Lama pengerjaan harus 30 sampai 720 menit.',
+    $warranty === false || $warranty < 0 || $warranty > 60 => 'Garansi harus 0 sampai 60 bulan.',
+    default => null,
+};
+if ($problem !== null) {
+    sendResponse('error', $problem, null, 400);
 }
 
 try {
@@ -77,8 +84,8 @@ try {
     sendResponse('success', 'Kategori layanan ditambahkan.', ['id' => (int)$db->lastInsertId()], 201);
 } catch (PDOException $exception) {
     if ((string)$exception->getCode() === '23000') {
-        sendResponse('error', 'Slug kategori sudah digunakan.', null, 409);
+        sendResponse('error', 'Sudah ada layanan dengan nama itu.', null, 409);
     }
     error_log('SerFix catalog save: ' . $exception->getMessage());
-    sendResponse('error', 'Kategori layanan gagal disimpan.', null, 500);
+    sendResponse('error', 'Layanan ini belum tersimpan. Coba lagi.', null, 500);
 }

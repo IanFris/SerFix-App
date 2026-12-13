@@ -27,8 +27,8 @@ class BookingServiceStep extends StatelessWidget {
         const BookingStepHeading(number: 1, title: 'Pilih layanan'),
         if (categories.isEmpty)
           const SerfixEmptyState(
-            title: 'Layanan belum tersedia',
-            message: 'Tarik layar beranda untuk memuat ulang katalog.',
+            title: 'Daftar layanan belum termuat',
+            message: 'Tutup formulir ini, lalu tarik layar Beranda ke bawah.',
           )
         else
           for (final item in categories)

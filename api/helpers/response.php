@@ -87,7 +87,7 @@ set_exception_handler(function (Throwable $exception): void {
     http_response_code(500);
     echo json_encode([
         "status" => "error",
-        "message" => "Terjadi kesalahan pada server.",
+        "message" => "Server SerFix sedang bermasalah. Coba lagi beberapa menit lagi.",
         "data" => null
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 });

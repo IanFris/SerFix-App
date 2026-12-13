@@ -1,347 +1,145 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../core/field_checks.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../models/json_utils.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/serfix_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/session_service.dart';
 import '../../widgets/serfix_components.dart';
+import '../serfix/customer_features_pages.dart';
+import '../serfix/serfix_helpers.dart';
+import '../serfix/widgets/confirm_dialog.dart';
+import '../serfix/widgets/form_dialog.dart';
+import '../serfix/widgets/serfix_common.dart';
+import 'server_address_dialog.dart';
+
+/// Keluar dari akun setelah pengguna memastikannya.
+Future<void> confirmLogout(BuildContext context) async {
+  final confirmed = await confirmAction(
+    context,
+    title: 'Keluar dari akun?',
+    message: 'Untuk melihat pesanan lagi, Anda perlu masuk dengan email dan '
+        'password.',
+    confirmLabel: 'Keluar',
+  );
+  if (confirmed && context.mounted) await _leave(context);
+}
+
+/// Halaman yang dibuka di atas halaman utama ikut ditutup, supaya layar masuk
+/// terlihat.
+Future<void> _leave(BuildContext context) async {
+  final navigator = Navigator.of(context);
+  await context.read<AuthProvider>().logout();
+  navigator.popUntil((route) => route.isFirst);
+}
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  Future<void> _editApiUrl(BuildContext context) async {
-    final settings = context.read<SettingsProvider>();
-    final controller = TextEditingController(text: settings.apiBaseUrl);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Alamat server SerFix API'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: 'Base URL API',
-            hintText: 'http://10.0.2.2/serfix/api',
-            prefixIcon: Icon(Icons.link_rounded),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (result == null || !context.mounted) return;
-    final saved = await settings.setApiBaseUrl(result);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(saved
-            ? 'Alamat server berhasil disimpan.'
-            : settings.errorMessage ?? 'Gagal menyimpan alamat server.'),
-      ),
-    );
-  }
-
-  Future<void> _logout(BuildContext context) async {
-    final auth = context.read<AuthProvider>();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Keluar dari akun?'),
-        content:
-            const Text('Anda perlu masuk kembali untuk mengakses data SerFix.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Keluar'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) await auth.logout();
-  }
-
-  Future<void> _resetApiBaseUrl(BuildContext context) async {
-    final settings = context.read<SettingsProvider>();
-    final saved = await settings.resetApiBaseUrl();
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(saved
-            ? 'URL bawaan berhasil dipulihkan.'
-            : settings.errorMessage ?? 'Gagal memulihkan URL bawaan.'),
-      ),
-    );
+  /// Profil terbaru dari server; null bila gagal (alasannya sudah tampil).
+  Future<UserProfile?> _loadProfile(BuildContext context) async {
+    try {
+      return await context.read<SerfixProvider>().getProfile();
+    } catch (error) {
+      if (context.mounted) showSerfixError(context, error);
+      return null;
+    }
   }
 
   Future<void> _editProfile(BuildContext context) async {
     final provider = context.read<SerfixProvider>();
-    final profile = await provider.getProfile();
-    if (!context.mounted) return;
-    final name = TextEditingController(text: profile.name);
-    final phone = TextEditingController(text: profile.phone);
-    final emergency = TextEditingController(text: profile.emergencyPhone);
-    final saved = await showDialog<bool>(
+    final auth = context.read<AuthProvider>();
+    final profile = await _loadProfile(context);
+    if (profile == null || !context.mounted) return;
+    final form = await showDialog<_ProfileForm>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Profil pelanggan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Nama'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: phone,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Nomor telepon'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: emergency,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Nomor darurat'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Simpan')),
-        ],
-      ),
+      builder: (_) => _ProfileDialog(profile: profile),
     );
-    if (saved == true) {
-      await provider.saveProfile(
-          name.text.trim(), phone.text.trim(), emergency.text.trim());
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profil berhasil diperbarui.')),
-        );
-      }
-    }
-    name.dispose();
-    phone.dispose();
-    emergency.dispose();
+    if (form == null || !context.mounted) return;
+    await runWithFeedback(
+      context,
+      () async {
+        await provider.saveProfile(form.name, form.phone, form.emergencyPhone);
+        await auth.updateName(form.name);
+      },
+      success: 'Profil Anda tersimpan.',
+    );
   }
 
-  Future<void> _toggleTwoFactor(BuildContext context) async {
+  Future<void> _changeTwoFactor(BuildContext context) async {
     final provider = context.read<SerfixProvider>();
-    final profile = await provider.getProfile();
-    if (!context.mounted) return;
-    final enabled = profile.twoFactorEnabled;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(enabled ? 'Nonaktifkan 2FA?' : 'Aktifkan 2FA?'),
-        content: Text(enabled
-            ? 'Akun tidak lagi memerlukan kode authenticator saat login.'
-            : 'Kode authenticator akan diwajibkan saat login setelah konfigurasi berhasil.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(enabled ? 'Nonaktifkan' : 'Aktifkan')),
-        ],
-      ),
+    final profile = await _loadProfile(context);
+    if (profile == null || !context.mounted) return;
+    final turnOff = profile.twoFactorEnabled;
+    final confirmed = await confirmAction(
+      context,
+      title: turnOff
+          ? 'Matikan verifikasi dua langkah?'
+          : 'Nyalakan verifikasi dua langkah?',
+      message: turnOff
+          ? 'Setelah ini, email dan password saja sudah cukup untuk masuk.'
+          : 'Setiap kali masuk, Anda juga diminta kode dari aplikasi '
+              'authenticator, misalnya Google Authenticator. Pasang dulu '
+              'aplikasinya sebelum melanjutkan.',
+      confirmLabel: turnOff ? 'Matikan' : 'Nyalakan',
     );
-    if (confirmed != true) return;
-    final result = await provider.setTwoFactor(!enabled);
-    if (!context.mounted) return;
-    final secret = result['setup_secret']?.toString();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(secret == null || secret.isEmpty
-          ? 'Pengaturan 2FA diperbarui.'
-          : 'Tambahkan secret ini ke aplikasi authenticator: $secret'),
-      duration: const Duration(seconds: 8),
-    ));
-  }
-
-  Future<void> _showReferral(BuildContext context) async {
-    final result = await context.read<SerfixProvider>().getReferral();
-    if (!context.mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Kode referral'),
-        content: SelectableText(result.code.isEmpty ? '-' : result.code),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Tutup')),
-        ],
-      ),
-    );
+    if (!confirmed) return;
+    try {
+      final result = await provider.setTwoFactor(!turnOff);
+      if (!context.mounted) return;
+      final key = jsonString(result['setup_secret']);
+      if (key.isEmpty) {
+        showSerfixMessage(context, 'Verifikasi dua langkah dimatikan.');
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _AuthenticatorKeyDialog(secret: key),
+      );
+    } catch (error) {
+      if (context.mounted) showSerfixError(context, error);
+    }
   }
 
   Future<void> _changePassword(BuildContext context) async {
-    final currentCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final provider = context.read<SerfixProvider>();
+    final form = await showDialog<_PasswordForm>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Ubah password'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: currentCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password saat ini'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(
-                  labelText: 'Password baru (min. 8 karakter)'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: confirmCtrl,
-              obscureText: true,
-              decoration:
-                  const InputDecoration(labelText: 'Konfirmasi password baru'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Simpan')),
-        ],
-      ),
+      builder: (_) => const _PasswordDialog(),
     );
-    if (ok == true && context.mounted) {
-      if (newCtrl.text != confirmCtrl.text) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Konfirmasi password tidak cocok.')),
-        );
-      } else {
-        try {
-          await context.read<SerfixProvider>().changePassword(
-                currentPassword: currentCtrl.text,
-                newPassword: newCtrl.text,
-              );
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Password berhasil diubah.')),
-            );
-          }
-        } catch (error) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(error.toString())),
-            );
-          }
-        }
-      }
-    }
-    currentCtrl.dispose();
-    newCtrl.dispose();
-    confirmCtrl.dispose();
+    if (form == null || !context.mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.changePassword(
+        currentPassword: form.current,
+        newPassword: form.next,
+      ),
+      success: 'Password diganti. HP lain yang memakai akun ini otomatis '
+          'keluar.',
+    );
   }
 
   Future<void> _deleteAccount(BuildContext context) async {
-    final passwordCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final provider = context.read<SerfixProvider>();
+    final password = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Nonaktifkan & hapus akun?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Data pribadi akan dihapus dan akun tidak bisa digunakan kembali. Masukkan password untuk konfirmasi.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: passwordCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password Anda'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal')),
-          FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Hapus akun')),
-        ],
-      ),
+      builder: (_) => const _DeleteAccountDialog(),
     );
-    if (ok == true && context.mounted) {
-      try {
-        final auth = context.read<AuthProvider>();
-        await context.read<SerfixProvider>().deleteAccount(passwordCtrl.text);
-        if (context.mounted) {
-          await auth.logout();
-        }
-      } catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(error.toString())),
-          );
-        }
-      }
-    }
-    passwordCtrl.dispose();
-  }
-
-  Future<void> _syncOffline(BuildContext context) async {
-    final mutations = await SessionService.getSerfixMutations();
-    if (!context.mounted) return;
-    if (mutations.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Tidak ada perubahan offline untuk sinkronisasi.')),
-      );
-      return;
-    }
+    if (password == null || !context.mounted) return;
     try {
-      await context.read<SerfixProvider>().syncOfflineMutations(mutations);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Perubahan offline berhasil disinkronkan.')),
-        );
-      }
+      await provider.deleteAccount(password);
+      if (!context.mounted) return;
+      showSerfixMessage(context, 'Akun Anda sudah dihapus.');
+      await _leave(context);
     } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
-      }
+      if (context.mounted) showSerfixError(context, error);
     }
   }
 
@@ -349,66 +147,28 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final user = context.watch<AuthProvider>().currentUser;
+    final signedIn = user != null && !user.isGuest;
     return Scaffold(
-      appBar: const SerfixAppBar(
-        title: 'Pengaturan',
-        subtitle: 'Preferensi dan keamanan akun',
-      ),
+      appBar: const SerfixAppBar(title: 'Pengaturan'),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.x4),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.x4),
-              child: Row(
-                children: [
-                  SerfixAvatar(name: user?.name ?? ''),
-                  const SizedBox(width: AppSpacing.x3),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.name ?? 'Pengguna SerFix',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        if ((user?.email ?? '').isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.x1),
-                          Text(
-                            user!.email,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.x6),
-          Text('Tampilan', style: Theme.of(context).textTheme.titleMedium),
+          if (signedIn) ...[
+            _AccountCard(name: user.name, email: user.email),
+            const SizedBox(height: AppSpacing.x6),
+          ],
+          const SectionHeading(title: 'Tampilan'),
           const SizedBox(height: AppSpacing.x2),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.x3),
               child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
-                    value: ThemeMode.system,
-                    icon: Icon(Icons.settings_suggest_outlined),
-                    label: Text('Sistem'),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.light,
-                    icon: Icon(Icons.light_mode_outlined),
-                    label: Text('Terang'),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.dark,
-                    icon: Icon(Icons.dark_mode_outlined),
-                    label: Text('Gelap'),
-                  ),
+                      value: ThemeMode.system, label: Text('Ikuti HP')),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Terang')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Gelap')),
                 ],
                 selected: {settings.themeMode},
                 onSelectionChanged: (value) =>
@@ -416,102 +176,102 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.x6),
-          Text('Sinkronisasi dan push',
-              style: Theme.of(context).textTheme.titleMedium),
-          Card(
-            child: Column(
-              children: [
-                // Push hanya berlaku untuk akun; tamu tidak punya perangkat
-                // terdaftar di server.
-                if (user != null && !user.isGuest) ...[
-                  const _PushSettingTile(),
-                  const Divider(height: 1),
-                ],
-                ListTile(
-                  leading: const Icon(Icons.sync),
-                  title: const Text('Sinkronkan data offline'),
-                  subtitle: const Text('Unggah perubahan yang masih antre.'),
-                  onTap: () => _syncOffline(context),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.x6),
-          Text('Profil dan keamanan',
-              style: Theme.of(context).textTheme.titleMedium),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Profil dan kontak darurat'),
-                  subtitle: const Text('Nama, telepon, dan alamat darurat'),
-                  onTap: () => _editProfile(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.security_outlined),
-                  title: const Text('Two-factor authentication'),
-                  subtitle: const Text('Aktifkan atau nonaktifkan 2FA TOTP'),
-                  onTap: () => _toggleTwoFactor(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.card_giftcard_outlined),
-                  title: const Text('Kode referral'),
-                  subtitle: const Text('Bagikan kode untuk mendapat poin'),
-                  onTap: () => _showReferral(context),
-                ),
-                if (user?.isGuest != true) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.password_outlined),
-                    title: const Text('Ubah password'),
-                    subtitle: const Text('Ganti kata sandi akun Anda'),
-                    onTap: () => _changePassword(context),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.delete_forever_outlined,
-                        color: AppColors.error),
-                    title: const Text('Hapus / nonaktifkan akun',
-                        style: TextStyle(color: AppColors.error)),
-                    subtitle: const Text('Hapus data pribadi dan tutup sesi'),
-                    onTap: () => _deleteAccount(context),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          // Disembunyikan pada build produksi (alamat server dikunci).
+          if (signedIn) ...[
+            const SizedBox(height: AppSpacing.x6),
+            const SectionHeading(title: 'Notifikasi'),
+            const SizedBox(height: AppSpacing.x2),
+            const Card(child: _PushSettingTile()),
+            const SizedBox(height: AppSpacing.x6),
+            const SectionHeading(title: 'Akun Anda'),
+            const SizedBox(height: AppSpacing.x2),
+            _accountTiles(context, isCustomer: user.role == 'customer'),
+            const _UnsentChangesCard(),
+          ],
+          // Disembunyikan di aplikasi produksi: alamat servernya dikunci.
           if (settings.canEditApiBaseUrl) ...[
             const SizedBox(height: AppSpacing.x6),
-            Text('Server', style: Theme.of(context).textTheme.titleMedium),
+            const SectionHeading(title: 'Untuk pengembang'),
+            const SizedBox(height: AppSpacing.x2),
             Card(
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.link),
-                    title: const Text('Base URL API'),
+                    leading: const Icon(Icons.dns_outlined),
+                    title: const Text('Alamat server'),
                     subtitle: Text(settings.apiBaseUrl),
-                    onTap: () => _editApiUrl(context),
+                    onTap: () => changeServerAddress(context),
                   ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.restart_alt),
-                    title: const Text('Kembalikan URL bawaan'),
-                    onTap: () => _resetApiBaseUrl(context),
+                    title: const Text('Pakai alamat bawaan'),
+                    onTap: () => restoreServerAddress(context),
                   ),
                 ],
               ),
             ),
           ],
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed: () => _logout(context),
-            icon: const Icon(Icons.logout),
-            label: const Text('Keluar dari akun'),
+          const SizedBox(height: AppSpacing.x6),
+          if (signedIn)
+            OutlinedButton.icon(
+              onPressed: () => confirmLogout(context),
+              icon: const Icon(Icons.logout),
+              label: const Text('Keluar'),
+            )
+          else
+            SerfixPrimaryButton(
+              label: 'Masuk atau daftar',
+              onPressed: () => _leave(context),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accountTiles(BuildContext context, {required bool isCustomer}) {
+    final danger = Theme.of(context).colorScheme.error;
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('Nama dan nomor HP'),
+            subtitle: const Text('Termasuk nomor darurat'),
+            onTap: () => _editProfile(context),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.password_outlined),
+            title: const Text('Ganti password'),
+            subtitle: const Text('HP lain yang memakai akun ini ikut keluar'),
+            onTap: () => _changePassword(context),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.security_outlined),
+            title: const Text('Verifikasi dua langkah'),
+            subtitle: const Text('Kode tambahan setiap kali masuk'),
+            onTap: () => _changeTwoFactor(context),
+          ),
+          if (isCustomer) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.card_giftcard_outlined),
+              title: const Text('Kode ajak teman'),
+              subtitle: const Text('Ada di halaman Voucher dan poin'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                    builder: (_) => const CustomerRewardsPage()),
+              ),
+            ),
+          ],
+          const Divider(height: 1),
+          ListTile(
+            leading: Icon(Icons.delete_outline, color: danger),
+            title: Text('Hapus akun', style: TextStyle(color: danger)),
+            subtitle: const Text('Tidak bisa dikembalikan'),
+            onTap: () => _deleteAccount(context),
           ),
         ],
       ),
@@ -519,7 +279,278 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
-/// Sakelar notifikasi push beserta status pendaftaran perangkat.
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({required this.name, required this.email});
+
+  final String name;
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Row(
+          children: [
+            SerfixAvatar(name: name),
+            const SizedBox(width: AppSpacing.x3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: AppSpacing.x1),
+                  Text(email, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+typedef _ProfileForm = ({String name, String phone, String emergencyPhone});
+
+class _ProfileDialog extends StatefulWidget {
+  const _ProfileDialog({required this.profile});
+
+  final UserProfile profile;
+
+  @override
+  State<_ProfileDialog> createState() => _ProfileDialogState();
+}
+
+class _ProfileDialogState extends State<_ProfileDialog> {
+  late final _name = TextEditingController(text: widget.profile.name);
+  late final _phone = TextEditingController(text: widget.profile.phone);
+  late final _emergency =
+      TextEditingController(text: widget.profile.emergencyPhone);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _emergency.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FormDialog(
+        title: 'Profil Anda',
+        submitLabel: 'Simpan',
+        onSubmit: () => Navigator.pop<_ProfileForm>(context, (
+          name: _name.text.trim(),
+          phone: _phone.text.trim(),
+          emergencyPhone: _emergency.text.trim(),
+        )),
+        children: [
+          FormTextField(
+            controller: _name,
+            label: 'Nama',
+            maxLength: 100,
+            capitalization: TextCapitalization.words,
+          ),
+          FormTextField(
+            controller: _phone,
+            label: 'Nomor HP',
+            optional: true,
+            maxLength: 30,
+            keyboardType: TextInputType.phone,
+          ),
+          FormTextField(
+            controller: _emergency,
+            label: 'Nomor darurat',
+            helper: 'Nomor orang lain yang bisa dihubungi.',
+            optional: true,
+            maxLength: 30,
+            keyboardType: TextInputType.phone,
+          ),
+        ],
+      );
+}
+
+typedef _PasswordForm = ({String current, String next});
+
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog();
+
+  @override
+  State<_PasswordDialog> createState() => _PasswordDialogState();
+}
+
+class _PasswordDialogState extends State<_PasswordDialog> {
+  final _current = TextEditingController();
+  final _next = TextEditingController();
+  final _repeat = TextEditingController();
+
+  @override
+  void dispose() {
+    _current.dispose();
+    _next.dispose();
+    _repeat.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FormDialog(
+        title: 'Ganti password',
+        submitLabel: 'Ganti password',
+        onSubmit: () => Navigator.pop<_PasswordForm>(
+            context, (current: _current.text, next: _next.text)),
+        children: [
+          FormPasswordField(controller: _current, label: 'Password sekarang'),
+          FormPasswordField(
+            controller: _next,
+            label: 'Password baru',
+            helper: 'Minimal 8 karakter.',
+            validator: (value) => checkNewPassword(value, minLength: 8),
+          ),
+          FormPasswordField(
+            controller: _repeat,
+            label: 'Ulangi password baru',
+            validator: (value) => value == _next.text
+                ? null
+                : 'Belum sama dengan password baru di atas',
+          ),
+        ],
+      );
+}
+
+/// Kunci authenticator hanya dikirim server sekali, jadi dialog ini hanya
+/// tertutup lewat tombolnya.
+class _AuthenticatorKeyDialog extends StatelessWidget {
+  const _AuthenticatorKeyDialog({required this.secret});
+
+  final String secret;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('Simpan kunci ini sekarang'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Tambahkan akun baru di aplikasi authenticator, lalu masukkan '
+              'kunci ini. Kuncinya hanya tampil sekali. Tanpa kunci ini, Anda '
+              'tidak bisa masuk lagi setelah keluar.',
+            ),
+            const SizedBox(height: AppSpacing.x4),
+            SelectableText(secret, style: theme.textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.x2),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  unawaited(Clipboard.setData(ClipboardData(text: secret))),
+              icon: const Icon(Icons.copy_outlined, size: 18),
+              label: const Text('Salin kunci'),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Sudah saya simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ditutup dengan password yang diketik, atau null bila dibatalkan.
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FormDialog(
+        title: 'Hapus akun Anda?',
+        submitLabel: 'Hapus akun',
+        destructive: true,
+        onSubmit: () => Navigator.pop(context, _password.text),
+        children: [
+          const Text(
+            'Nama, email, dan nomor HP Anda dihapus, dan akun ini tidak bisa '
+            'dipakai lagi. Riwayat pesanan, alamat, dan perangkat tetap '
+            'tersimpan di SerFix.',
+          ),
+          const Text('Kalau masih ada pesanan yang berjalan, selesaikan atau '
+              'batalkan dulu.'),
+          FormPasswordField(controller: _password, label: 'Password Anda'),
+        ],
+      );
+}
+
+/// Perubahan yang belum sampai ke server. Tidak tampil selama antreannya
+/// kosong.
+class _UnsentChangesCard extends StatefulWidget {
+  const _UnsentChangesCard();
+
+  @override
+  State<_UnsentChangesCard> createState() => _UnsentChangesCardState();
+}
+
+class _UnsentChangesCardState extends State<_UnsentChangesCard> {
+  List<Map<String, dynamic>> _changes = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final changes = await SessionService.getSerfixMutations();
+    if (mounted) setState(() => _changes = changes);
+  }
+
+  Future<void> _send() async {
+    final provider = context.read<SerfixProvider>();
+    await runWithFeedback(
+      context,
+      () => provider.syncOfflineMutations(_changes),
+      success: 'Semua perubahan sudah terkirim.',
+    );
+    if (mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => _changes.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.x3),
+          child: Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: Text('${_changes.length} perubahan belum terkirim'),
+              subtitle: const Text('Ketuk untuk mengirimnya ke server'),
+              onTap: _send,
+            ),
+          ),
+        );
+}
+
+/// Sakelar notifikasi beserta keadaan pendaftaran HP ini.
 class _PushSettingTile extends StatefulWidget {
   const _PushSettingTile();
 
@@ -531,19 +562,21 @@ class _PushSettingTileState extends State<_PushSettingTile> {
   bool _busy = false;
 
   static String _statusText(PushStatus status) => switch (status) {
-        PushStatus.checking => 'Mendaftarkan perangkat...',
+        PushStatus.checking => 'Sedang disiapkan...',
         PushStatus.active =>
-          'Aktif. Status pesanan, estimasi, pembayaran, dan pesan dikirim ke perangkat ini.',
-        PushStatus.disabled =>
-          'Nonaktif. Pembaruan tetap tampil saat aplikasi dibuka.',
+          'Kabar pesanan, biaya, pembayaran, dan chat masuk walau SerFix '
+              'ditutup.',
+        PushStatus.disabled => 'Kabar baru hanya terlihat saat SerFix dibuka.',
         PushStatus.permissionDenied =>
-          'Izin notifikasi ditolak. Izinkan SerFix di pengaturan notifikasi perangkat.',
+          'HP Anda menolak notifikasi SerFix. Izinkan lewat pengaturan '
+              'notifikasi HP.',
         PushStatus.notConfigured =>
-          'Belum tersedia pada versi aplikasi ini. Pembaruan tetap tampil saat aplikasi dibuka.',
+          'Belum tersedia di versi ini. Kabar baru terlihat saat SerFix '
+              'dibuka.',
         PushStatus.unsupported =>
-          'Tidak tersedia di platform ini. Pembaruan tampil saat aplikasi dibuka.',
+          'Tidak tersedia di sini. Kabar baru terlihat saat SerFix dibuka.',
         PushStatus.error =>
-          'Perangkat gagal didaftarkan. Matikan lalu nyalakan lagi untuk mencoba ulang.',
+          'HP ini belum berhasil didaftarkan. Matikan, lalu nyalakan lagi.',
       };
 
   Future<void> _toggle(bool enabled) async {
@@ -551,11 +584,7 @@ class _PushSettingTileState extends State<_PushSettingTile> {
     try {
       await context.read<SerfixProvider>().setPushEnabled(enabled);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal mengubah notifikasi push: $error')),
-        );
-      }
+      if (mounted) showSerfixError(context, error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -571,7 +600,7 @@ class _PushSettingTileState extends State<_PushSettingTile> {
       secondary: Icon(enabled
           ? Icons.notifications_active_outlined
           : Icons.notifications_off_outlined),
-      title: const Text('Notifikasi push'),
+      title: const Text('Notifikasi di HP ini'),
       subtitle: Text(_statusText(status)),
       value: enabled,
       onChanged: configurable && !_busy && status != PushStatus.checking

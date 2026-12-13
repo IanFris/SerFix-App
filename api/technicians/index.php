@@ -22,7 +22,7 @@ if ($action === 'availability') {
     $date = (string)($_GET['date'] ?? '');
     $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
     if ($area === '' || !$categoryId || $parsedDate === false) {
-        sendResponse('error', 'Area, layanan, dan tanggal wajib diisi.', null, 400);
+        sendResponse('error', 'Pilih dulu layanan, area, dan harinya.', null, 400);
     }
     $category = $db->prepare('SELECT default_duration_minutes FROM service_categories WHERE id = :id');
     $category->execute([':id' => $categoryId]);
@@ -64,14 +64,14 @@ if ($action === 'availability') {
 if ($action === 'profile') {
     $technicianId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
     if (!$technicianId) {
-        sendResponse('error', 'ID teknisi tidak valid.', null, 400);
+        sendResponse('error', 'Profil teknisi ini tidak ditemukan.', null, 400);
     }
     if ($viewer['role'] === 'customer') {
         $access = $db->prepare('SELECT 1 FROM service_requests
                                 WHERE technician_id = :technician_id AND customer_id = :customer_id LIMIT 1');
         $access->execute([':technician_id' => $technicianId, ':customer_id' => $viewer['id']]);
         if ($access->fetchColumn() === false) {
-            sendResponse('error', 'Profil teknisi tidak ditemukan.', null, 404);
+            sendResponse('error', 'Profil teknisi ini tidak ditemukan.', null, 404);
         }
     }
     $profile = $db->prepare('SELECT u.id, u.name, u.created_at AS joined_at, tp.service_area,
@@ -84,7 +84,7 @@ if ($action === 'profile') {
     $profile->execute([':id' => $technicianId]);
     $row = $profile->fetch(PDO::FETCH_ASSOC);
     if (!$row) {
-        sendResponse('error', 'Profil teknisi tidak ditemukan.', null, 404);
+        sendResponse('error', 'Profil teknisi ini tidak ditemukan.', null, 404);
     }
     $jobs = $db->prepare('SELECT COUNT(*) FROM service_requests
                           WHERE technician_id = :id AND status = "completed"');
@@ -119,7 +119,7 @@ if ($action === 'profile') {
 
 // Daftar lengkap (termasuk telepon) hanya untuk admin/manajer.
 if (!in_array($viewer['role'], ['admin', 'manager'], true)) {
-    sendResponse('error', 'Anda tidak memiliki izin untuk melakukan tindakan ini.', null, 403);
+    sendResponse('error', 'Daftar teknisi hanya untuk admin dan manajer.', null, 403);
 }
 $area = trim((string)($_GET['area'] ?? ''));
 $categoryId = filter_input(INPUT_GET, 'category_id', FILTER_VALIDATE_INT);
@@ -149,10 +149,10 @@ if ($requestedAt !== '') {
     try {
         $requestedAt = (new DateTimeImmutable($requestedAt))->format('Y-m-d H:i:s');
     } catch (Throwable) {
-        sendResponse('error', 'Jadwal tidak valid.', null, 400);
+        sendResponse('error', 'Pilih dulu jadwalnya.', null, 400);
     }
     if ($duration === false || $duration === null || $duration < 1 || $duration > 1440) {
-        sendResponse('error', 'Durasi jadwal tidak valid.', null, 400);
+        sendResponse('error', 'Lama pengerjaannya harus 1 sampai 1440 menit.', null, 400);
     }
     $sql .= ' AND NOT EXISTS (
         SELECT 1 FROM service_requests sr

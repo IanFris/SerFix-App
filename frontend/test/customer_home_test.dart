@@ -81,7 +81,9 @@ void main() {
       expect(find.text('Ada yang perlu dibetulkan di rumah hari ini?'),
           findsOneWidget);
       expect(find.byType(HomeOrderCard), findsNothing);
-      expect(find.text('Mulai Rp 150.000 · ± 1 jam 30 menit · garansi 3 bln'),
+      expect(
+          find.text(
+              'Mulai Rp 150.000 · ± 1 jam 30 menit · garansi\u00A03\u00A0bln'),
           findsOneWidget);
 
       await tester.tap(find.text('Servis AC'));

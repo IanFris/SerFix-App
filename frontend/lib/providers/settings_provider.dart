@@ -46,8 +46,9 @@ class SettingsProvider extends ChangeNotifier {
         };
         ApiConstants.setCustomBaseUrl(migratedBaseUrl);
       }
-    } catch (e) {
-      _errorMessage = 'Gagal memuat pengaturan: $e';
+    } catch (_) {
+      _errorMessage = 'Pengaturan tersimpan tidak terbaca. Tutup aplikasi, '
+          'lalu buka lagi.';
     } finally {
       _isInitialized = true;
       notifyListeners();
@@ -78,8 +79,8 @@ class SettingsProvider extends ChangeNotifier {
       _themeMode = mode;
       notifyListeners();
       return true;
-    } catch (e) {
-      _errorMessage = 'Gagal menyimpan tema: $e';
+    } catch (_) {
+      _errorMessage = 'Pilihan tampilan belum tersimpan. Coba pilih lagi.';
       notifyListeners();
       return false;
     }
@@ -87,7 +88,7 @@ class SettingsProvider extends ChangeNotifier {
 
   Future<bool> setApiBaseUrl(String value) async {
     if (!canEditApiBaseUrl) {
-      _errorMessage = 'Alamat server dikunci pada versi aplikasi ini.';
+      _errorMessage = 'Alamat server tidak bisa diubah di versi aplikasi ini.';
       notifyListeners();
       return false;
     }
@@ -99,7 +100,8 @@ class SettingsProvider extends ChangeNotifier {
         uri.host.isEmpty ||
         uri.query.isNotEmpty ||
         uri.fragment.isNotEmpty) {
-      _errorMessage = 'Masukkan URL server HTTP/HTTPS yang valid.';
+      _errorMessage = 'Alamat server harus lengkap dan diawali http:// atau '
+          'https://.';
       notifyListeners();
       return false;
     }
@@ -113,8 +115,8 @@ class SettingsProvider extends ChangeNotifier {
       _errorMessage = null;
       notifyListeners();
       return true;
-    } catch (e) {
-      _errorMessage = 'Gagal menyimpan URL server: $e';
+    } catch (_) {
+      _errorMessage = 'Alamat server belum tersimpan. Coba sekali lagi.';
       notifyListeners();
       return false;
     }
@@ -130,8 +132,8 @@ class SettingsProvider extends ChangeNotifier {
       _errorMessage = null;
       notifyListeners();
       return true;
-    } catch (e) {
-      _errorMessage = 'Gagal mereset URL server: $e';
+    } catch (_) {
+      _errorMessage = 'Alamat server bawaan belum kembali. Coba sekali lagi.';
       notifyListeners();
       return false;
     }

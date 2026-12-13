@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../widgets/order_status.dart';
 import '../../widgets/serfix_components.dart';
+import '../serfix/serfix_helpers.dart';
 
 /// Tiga langkah cara kerja SerFix. Setiap halaman menampilkan potongan
 /// tampilan aplikasi yang sebenarnya (bukan ilustrasi), diberi label
@@ -32,14 +32,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ),
     _OnboardingPageData(
       title: 'Setujui biaya sebelum dikerjakan',
-      description: 'Teknisi memeriksa dulu, lalu mengirim estimasi. '
-          'Pekerjaan baru dimulai setelah Anda setuju.',
+      description: 'Biayanya dikirim ke aplikasi ini dulu. Teknisi baru mulai '
+          'bekerja setelah Anda setuju.',
       preview: _ApprovalPreview(),
     ),
     _OnboardingPageData(
       title: 'Pantau sampai selesai',
-      description: 'Lacak teknisi yang sedang menuju rumah, chat langsung, '
-          'dan simpan garansi setiap servis.',
+      description: 'Lihat teknisi yang sedang menuju rumah, chat langsung '
+          'dengannya, dan cek garansinya setelah servis selesai.',
       preview: _TrackingPreview(),
     ),
   ];
@@ -58,16 +58,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _isCompleting = true);
     try {
       await widget.onComplete();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Onboarding belum tersimpan. $error'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-        setState(() => _isCompleting = false);
-      }
+    } catch (_) {
+      if (!mounted) return;
+      showSerfixMessage(
+          context, 'Belum bisa dilanjutkan. Coba tekan sekali lagi.',
+          error: true);
+      setState(() => _isCompleting = false);
     }
   }
 
@@ -221,7 +217,8 @@ class _SlotPreview extends StatelessWidget {
           onSelected: note == 'Penuh' ? null : (_) {},
         );
     return Card(
-      child: Padding(
+      child: Container(
+        width: double.infinity,
         padding: const EdgeInsets.all(AppSpacing.x4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,11 +256,11 @@ class _ApprovalPreview extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _StatusLine(
-                tone: OrderTone.attention, label: 'Perlu Persetujuan Biaya'),
+                tone: OrderTone.attention, label: OrderStatusLabels.approval),
             const SizedBox(height: AppSpacing.x2),
             Text('Servis AC · AC Kamar', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppSpacing.x1),
-            Text('Ganti kapasitor dan isi freon. Estimasi Rp 350.000.',
+            Text('Ganti kapasitor dan isi freon.',
                 style: theme.textTheme.bodyMedium),
             const SizedBox(height: AppSpacing.x3),
             FilledButton(
@@ -291,11 +288,12 @@ class _TrackingPreview extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _StatusLine(
-                tone: OrderTone.active, label: 'Dalam Perjalanan'),
+                tone: OrderTone.active, label: OrderStatusLabels.onTheWay),
             const SizedBox(height: AppSpacing.x2),
             Text('Servis AC · AC Kamar', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppSpacing.x1),
-            Text('Teknisi sedang menuju lokasi, perkiraan tiba 12 menit lagi.',
+            Text('Rudi sedang menuju alamat Anda. Perkiraan perjalanan 12 '
+                'menit.',
                 style: theme.textTheme.bodyMedium),
             const SizedBox(height: AppSpacing.x3),
             Row(

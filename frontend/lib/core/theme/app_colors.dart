@@ -21,9 +21,8 @@ abstract final class AppColors {
   /// Peach: warna utama di mode gelap, dan tint lembut di mode terang.
   static const accent = Color(0xFFF0A47C);
 
-  /// Hijau daun: penanda positif sekunder (mis. garansi aktif).
-  static const brandTeal = Color(0xFF3F7D58);
-  static const success = Color(0xFF2E7D4F);
+  // Sama dengan warna status pesanan, supaya hijaunya hanya satu.
+  static const success = Color(0xFF27704A);
   static const warning = Color(0xFF9A5B00);
   static const error = Color(0xFFB3261E);
 
@@ -47,4 +46,14 @@ abstract final class AppColors {
   static const darkInk = Color(0xFFF6EFE7);
   static const darkMuted = Color(0xFFC4B6A6);
   static const darkError = Color(0xFFF2938A);
+  static const darkSuccess = Color(0xFF7BC99A);
+  static const darkWarning = Color(0xFFFFBE6B);
+
+  /// Hijau yang tetap terbaca sebagai teks di mode terang maupun gelap.
+  static Color successOn(Brightness brightness) =>
+      brightness == Brightness.dark ? darkSuccess : success;
+
+  /// Kuning tua di mode terang, kuning muda di mode gelap.
+  static Color warningOn(Brightness brightness) =>
+      brightness == Brightness.dark ? darkWarning : warning;
 }

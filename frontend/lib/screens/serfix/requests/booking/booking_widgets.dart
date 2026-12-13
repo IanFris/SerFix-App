@@ -23,14 +23,9 @@ class BookingStepHeading extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: AppSpacing.x3),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 12,
-              backgroundColor: theme.colorScheme.primary,
-              foregroundColor: theme.colorScheme.onPrimary,
-              child: Text('$number',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w800)),
-            ),
+            Text('$number.',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: theme.colorScheme.primary)),
             const SizedBox(width: AppSpacing.x2),
             // Expanded agar judul panjang membungkus, tidak overflow saat
             // ukuran teks aksesibilitas diperbesar.
@@ -68,7 +63,7 @@ class BookingServiceOption extends StatelessWidget {
       priceLabel,
       durationLabel,
       if (category.warrantyMonths > 0)
-        'Garansi ${category.warrantyMonths} bulan',
+        'Garansi\u00A0${category.warrantyMonths}\u00A0bulan',
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.x2),
@@ -203,19 +198,22 @@ class BookingDateChip extends StatelessWidget {
   }
 }
 
-/// Field teks wajib diisi dengan pesan galat "<label> wajib diisi".
+/// Field teks yang harus diisi; bila kosong, galatnya "<label> belum diisi".
+/// [maxLength] mengikuti batas server supaya kiriman tidak ditolak.
 class BookingTextField extends StatelessWidget {
   const BookingTextField({
     super.key,
     required this.controller,
     required this.label,
     required this.hint,
+    required this.maxLength,
     this.maxLines = 1,
   });
 
   final TextEditingController controller;
   final String label;
   final String hint;
+  final int maxLength;
   final int maxLines;
 
   @override
@@ -225,11 +223,14 @@ class BookingTextField extends StatelessWidget {
           controller: controller,
           maxLines: maxLines,
           minLines: 1,
+          maxLength: maxLength,
+          textCapitalization: TextCapitalization.sentences,
           textInputAction:
               maxLines > 1 ? TextInputAction.newline : TextInputAction.next,
-          decoration: InputDecoration(labelText: label, hintText: hint),
+          decoration: InputDecoration(
+              labelText: label, hintText: hint, counterText: ''),
           validator: (value) => value == null || value.trim().isEmpty
-              ? '$label wajib diisi'
+              ? '$label belum diisi'
               : null,
         ),
       );

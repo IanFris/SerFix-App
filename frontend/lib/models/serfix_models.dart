@@ -34,17 +34,6 @@ extension SerfixRoleLabel on SerfixRole {
       };
 }
 
-extension ServiceRequestStatusLabel on ServiceRequestStatus {
-  String get label => switch (this) {
-        ServiceRequestStatus.requested => 'Menunggu Konfirmasi',
-        ServiceRequestStatus.assigned => 'Teknisi Ditugaskan',
-        ServiceRequestStatus.inProgress => 'Sedang Dikerjakan',
-        ServiceRequestStatus.waitingApproval => 'Perlu Persetujuan Biaya',
-        ServiceRequestStatus.completed => 'Selesai',
-        ServiceRequestStatus.cancelled => 'Dibatalkan',
-      };
-}
-
 class ServiceCategory {
   const ServiceCategory({
     required this.id,
@@ -124,6 +113,7 @@ class SerfixPart {
     required this.stock,
     required this.unitPrice,
     this.minimumStock = 3,
+    this.description = '',
   });
 
   final int id;
@@ -132,6 +122,7 @@ class SerfixPart {
   final int stock;
   final double unitPrice;
   final int minimumStock;
+  final String description;
 
   factory SerfixPart.fromJson(Map<String, dynamic> json) => SerfixPart(
         id: jsonRequiredInt(json['id'], 'id'),
@@ -140,6 +131,7 @@ class SerfixPart {
         stock: jsonIntOr(json['stock_quantity'], 0),
         unitPrice: jsonDoubleOr(json['unit_price'], 0),
         minimumStock: jsonIntOr(json['minimum_stock'], 3),
+        description: jsonString(json['description']),
       );
 }
 
@@ -211,6 +203,19 @@ class SerfixRequest {
   final int? assetId;
   final String? voucherCode;
   final double discountAmount;
+
+  /// Biaya (awal atau revisi) belum disetujui pelanggan, jadi pekerjaan belum
+  /// boleh dimulai atau dilanjutkan.
+  bool get awaitsApproval =>
+      (status == ServiceRequestStatus.assigned ||
+          status == ServiceRequestStatus.waitingApproval) &&
+      !estimateApproved;
+
+  /// Servis selesai dan pelanggan masih perlu membayar. Pembayaran yang
+  /// sedang dicek admin tidak termasuk: server menolak pembayaran kedua.
+  bool get awaitsPayment =>
+      status == ServiceRequestStatus.completed &&
+      (paymentStatus == 'unpaid' || paymentStatus == 'rejected');
 
   factory SerfixRequest.fromJson(Map<String, dynamic> json) {
     final rawStatus = json['status'] as String? ?? 'requested';
@@ -305,7 +310,7 @@ class SerfixRequest {
       };
 }
 
-/// Sparepart yang dipakai pada work order sebuah pengajuan.
+/// Sparepart yang tercatat dipakai pada sebuah pesanan.
 class RequestPart {
   const RequestPart({
     required this.id,
@@ -338,7 +343,7 @@ class RequestPart {
       };
 }
 
-/// Entri log aktivitas sebuah pengajuan (service_request_events).
+/// Satu kejadian pada sebuah pesanan (service_request_events).
 class RequestEvent {
   const RequestEvent({
     required this.type,

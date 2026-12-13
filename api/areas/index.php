@@ -19,22 +19,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' ||
     !in_array($user['role'], ['admin', 'manager'], true)) {
-    sendResponse('error', 'Hanya admin atau manajer yang dapat mengelola area layanan.', null, 403);
+    sendResponse('error', 'Area layanan hanya bisa diatur admin dan manajer.', null, 403);
 }
 
 $input = getRequestData();
 $name = trim((string)($input['name'] ?? ''));
 $radius = filter_var($input['radius_km'] ?? null, FILTER_VALIDATE_INT);
 $travelFee = filter_var($input['travel_fee'] ?? null, FILTER_VALIDATE_FLOAT);
-if ($name === '' || mb_strlen($name) > 120 || $radius === false || $radius < 1 ||
-    $travelFee === false || $travelFee < 0) {
-    sendResponse('error', 'Nama, radius, atau biaya perjalanan tidak valid.', null, 400);
-}
-
 $opening = trim((string)($input['opening_time'] ?? '08:00'));
 $closing = trim((string)($input['closing_time'] ?? '17:00'));
-$days = mb_substr(trim((string)($input['operating_days'] ?? 'Senin-Sabtu')), 0, 100);
+$days = mb_substr(trim((string)($input['operating_days'] ?? 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu')), 0, 100);
 $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT);
+
+// Jam dipakai menghitung jam kedatangan yang bisa dipesan, jadi bentuknya
+// harus pasti "HH:MM" (detik boleh ikut).
+$clock = '/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/';
+$problem = match (true) {
+    $name === '' || mb_strlen($name) > 120 => 'Isi dulu nama areanya, maksimal 120 karakter.',
+    $radius === false || $radius < 1 => 'Isi radius layanannya, minimal 1 km.',
+    $travelFee === false || $travelFee < 0 => 'Isi biaya perjalanannya, minimal Rp 0.',
+    !preg_match($clock, $opening) || !preg_match($clock, $closing) => 'Pilih jam buka dan jam tutupnya.',
+    $opening >= $closing => 'Jam tutup harus setelah jam buka.',
+    $days === '' => 'Pilih minimal satu hari buka.',
+    default => null,
+};
+if ($problem !== null) {
+    sendResponse('error', $problem, null, 400);
+}
 
 try {
     if ($id === false || $id === null) {
@@ -59,13 +70,18 @@ try {
         ':id' => $id,
     ]);
     if (!$stmt->rowCount()) {
-        sendResponse('error', 'Area layanan tidak ditemukan atau tidak ada perubahan.', null, 404);
+        // rowCount juga 0 bila disimpan tanpa perubahan; itu bukan kesalahan.
+        $exists = $db->prepare('SELECT 1 FROM service_areas WHERE id = :id');
+        $exists->execute([':id' => $id]);
+        if ($exists->fetchColumn() === false) {
+            sendResponse('error', 'Area ini sudah tidak ada. Muat ulang daftarnya.', null, 404);
+        }
     }
     sendResponse('success', 'Area layanan berhasil diperbarui.', null);
 } catch (PDOException $exception) {
     if ((string)$exception->getCode() === '23000') {
-        sendResponse('error', 'Nama area sudah digunakan.', null, 409);
+        sendResponse('error', 'Sudah ada area dengan nama itu.', null, 409);
     }
     error_log('SerFix areas: ' . $exception->getMessage());
-    sendResponse('error', 'Data area gagal disimpan.', null, 500);
+    sendResponse('error', 'Area ini belum tersimpan. Coba lagi.', null, 500);
 }

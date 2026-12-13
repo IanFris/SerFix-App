@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../models/user.dart';
 import '../../../providers/auth_provider.dart';
@@ -13,7 +12,6 @@ import '../admin/area_management_list.dart';
 import '../customer_features_pages.dart';
 import '../serfix_helpers.dart';
 import '../staff_operations_pages.dart';
-import '../widgets/serfix_common.dart';
 import 'asset_list.dart';
 
 class AccountPage extends StatelessWidget {
@@ -25,132 +23,104 @@ class AccountPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<SerfixProvider>();
     final role = provider.role;
+    final isGuest = user?.isGuest == true;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.x4),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.x4),
-            child: Row(
-              children: [
-                SerfixAvatar(
-                  name: user?.isGuest == true ? 'Tamu' : user?.name ?? '',
-                ),
-                const SizedBox(width: AppSpacing.x3),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user?.name ?? 'Pengguna SerFix',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: AppSpacing.x1),
-                      Text(
-                        user?.email ?? 'Akun SerFix',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                // Peran hanya relevan untuk staf; pelanggan tidak perlu label.
-                if (user?.isGuest != true && role != SerfixRole.customer)
-                  SerfixStatusBadge(
-                    label: role.label,
-                    color: Theme.of(context).colorScheme.primary,
-                    icon: roleIcon(role),
-                  ),
-              ],
-            ),
+        if (isGuest)
+          const _GuestCard()
+        else
+          _ProfileCard(
+            name: user?.name ?? '',
+            email: user?.email ?? '',
+            role: role,
           ),
-        ),
         if (role == SerfixRole.technician) ...[
           const SizedBox(height: AppSpacing.x3),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.work_history_outlined),
-              title: const Text('Absensi, shift & rute harian'),
-              subtitle: const Text(
-                  'Check-in/out GPS, jadwal shift, dan urutan kunjungan'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                    builder: (_) => const TechnicianOperationsPage()),
-              ),
+          const _MenuCard(items: [
+            _MenuItem(
+              icon: Icons.work_history_outlined,
+              title: 'Absen, shift, dan rute',
+              subtitle: 'Absen masuk dan pulang, lihat shift, dan urutan '
+                  'kunjungan',
+              page: TechnicianOperationsPage.new,
             ),
-          ),
+          ]),
           const SizedBox(height: AppSpacing.x3),
           InventoryList(parts: provider.parts),
         ],
-        if (role == SerfixRole.customer && user?.isGuest != true) ...[
+        if (role == SerfixRole.customer && !isGuest) ...[
           const SizedBox(height: AppSpacing.x4),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: const Text('Buku alamat tersimpan'),
-                  subtitle:
-                      const Text('Kelola alamat rumah/kantor & titik GPS'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const CustomerAddressesPage()),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.loyalty_outlined),
-                  title: const Text('Voucher, poin loyalty & referral'),
-                  subtitle:
-                      const Text('Tukar poin, lihat promo, dan kode referral'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const CustomerRewardsPage()),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.event_repeat_outlined),
-                  title: const Text('Langganan perawatan berkala'),
-                  subtitle:
-                      const Text('Jadwal cuci & perawatan rutin otomatis'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const CustomerSubscriptionsPage()),
-                  ),
-                ),
-              ],
+          const _MenuCard(items: [
+            _MenuItem(
+              icon: Icons.location_on_outlined,
+              title: 'Alamat tersimpan',
+              subtitle: 'Tinggal pilih saat memesan servis',
+              page: CustomerAddressesPage.new,
             ),
-          ),
+            _MenuItem(
+              icon: Icons.confirmation_number_outlined,
+              title: 'Voucher dan poin',
+              subtitle: 'Tukar poin jadi potongan harga, atau ajak teman',
+              page: CustomerRewardsPage.new,
+            ),
+            _MenuItem(
+              icon: Icons.event_repeat_outlined,
+              title: 'Jadwal perawatan rutin',
+              subtitle: 'Catat kapan perangkat perlu dirawat lagi',
+              page: CustomerSubscriptionsPage.new,
+            ),
+          ]),
           const SizedBox(height: AppSpacing.x4),
           AssetList(assets: provider.assets, categories: provider.categories),
         ],
-        if (user?.isGuest == true) ...[
-          const SizedBox(height: AppSpacing.x4),
-          const InfoTile(
-            icon: Icons.lock_outline,
-            title: 'Fitur akun belum tersedia',
-            subtitle:
-                'Masuk atau daftar untuk mengajukan servis, menyimpan perangkat, dan melihat garansi.',
-          ),
-          const SizedBox(height: AppSpacing.x2),
-          SerfixPrimaryButton(
-            label: 'Masuk atau daftar',
-            onPressed: context.read<AuthProvider>().logout,
-          ),
-        ],
         if (role == SerfixRole.admin || role == SerfixRole.manager) ...[
           const SizedBox(height: AppSpacing.x4),
-          TechnicianReportList(report: provider.technicianReport),
-          const SizedBox(height: AppSpacing.x4),
           PaymentList(payments: provider.payments, canVerify: true),
+          const SizedBox(height: AppSpacing.x4),
+          _MenuCard(items: [
+            const _MenuItem(
+              icon: Icons.event_busy_outlined,
+              title: 'Pembatalan dan pengembalian dana',
+              subtitle: 'Jawab permintaan batal dari pelanggan',
+              page: AdminCancellationsRefundsPage.new,
+            ),
+            const _MenuItem(
+              icon: Icons.groups_outlined,
+              title: 'Absen, shift, dan rute teknisi',
+              subtitle: 'Lihat siapa yang sudah masuk dan atur jadwalnya',
+              page: AdminWorkforcePage.new,
+            ),
+            const _MenuItem(
+              icon: Icons.confirmation_number_outlined,
+              title: 'Voucher',
+              subtitle: 'Buat kode potongan harga untuk pelanggan',
+              page: AdminVouchersPage.new,
+            ),
+            if (role == SerfixRole.admin)
+              const _MenuItem(
+                icon: Icons.handyman_outlined,
+                title: 'Daftar layanan',
+                subtitle: 'Harga dasar, lama pengerjaan, dan garansinya',
+                page: AdminCatalogPage.new,
+              ),
+            if (role == SerfixRole.admin)
+              const _MenuItem(
+                icon: Icons.assessment_outlined,
+                title: 'Laporan dan cadangan',
+                subtitle: 'Unduh pesanan bulan ini, cadangkan susunan tabel',
+                page: AdminAuditReportsPage.new,
+              )
+            else
+              const _MenuItem(
+                icon: Icons.assessment_outlined,
+                title: 'Laporan pesanan',
+                subtitle: 'Unduh pesanan bulan ini sebagai file CSV',
+                page: AdminAuditReportsPage.new,
+              ),
+          ]),
+          const SizedBox(height: AppSpacing.x4),
+          TechnicianReportList(report: provider.technicianReport),
           const SizedBox(height: AppSpacing.x4),
           InventoryList(
             parts: provider.parts,
@@ -159,79 +129,9 @@ class AccountPage extends StatelessWidget {
           if (role == SerfixRole.admin) ...[
             const SizedBox(height: AppSpacing.x4),
             const AreaManagementList(),
-          ],
-          if (role == SerfixRole.admin) ...[
             const SizedBox(height: AppSpacing.x4),
             StaffList(staff: provider.staff, categories: provider.categories),
           ],
-          const SizedBox(height: AppSpacing.x4),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.confirmation_number_outlined),
-                  title: const Text('Kelola voucher promo'),
-                  subtitle:
-                      const Text('Buat kode diskon nominal atau persentase'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const AdminVouchersPage()),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.cancel_schedule_send_outlined),
-                  title: const Text('Pembatalan & refund'),
-                  subtitle: const Text(
-                      'Tinjau pengajuan pembatalan dan proses refund'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const AdminCancellationsRefundsPage()),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: const Text('Tenaga kerja, shift & rute'),
-                  subtitle: const Text(
-                      'Pantau absensi teknisi, atur shift dan rute harian'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const AdminWorkforcePage()),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.assessment_outlined),
-                  title: const Text('Laporan CSV, audit & backup'),
-                  subtitle: const Text(
-                      'Export laporan bulanan, log aktivitas, dan cadangan database'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                        builder: (_) => const AdminAuditReportsPage()),
-                  ),
-                ),
-                if (role == SerfixRole.admin) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.category_outlined),
-                    title: const Text('Kelola katalog layanan'),
-                    subtitle: const Text(
-                        'Tambah/ubah kategori servis, tarif dasar, durasi & garansi'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                          builder: (_) => const AdminCatalogPage()),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
         ],
         const SizedBox(height: AppSpacing.x6),
         OutlinedButton.icon(
@@ -239,15 +139,145 @@ class AccountPage extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
           ),
           icon: const Icon(Icons.settings_outlined),
-          label: const Text('Pengaturan & privasi'),
+          label: const Text('Pengaturan'),
         ),
-        TextButton.icon(
-          onPressed: () => context.read<AuthProvider>().logout(),
-          style: TextButton.styleFrom(foregroundColor: AppColors.error),
-          icon: const Icon(Icons.logout),
-          label: const Text('Keluar'),
-        ),
+        // Tamu tidak punya sesi untuk dikeluarkan.
+        if (!isGuest)
+          TextButton.icon(
+            onPressed: () => confirmLogout(context),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error),
+            icon: const Icon(Icons.logout),
+            label: const Text('Keluar'),
+          ),
       ],
     );
   }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({
+    required this.name,
+    required this.email,
+    required this.role,
+  });
+
+  final String name;
+  final String email;
+  final SerfixRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Row(
+          children: [
+            SerfixAvatar(name: name),
+            const SizedBox(width: AppSpacing.x3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: AppSpacing.x1),
+                  Text(
+                    email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            // Peran hanya relevan untuk staf; pelanggan tidak perlu label.
+            if (role != SerfixRole.customer)
+              SerfixStatusBadge(
+                label: role.label,
+                color: theme.colorScheme.primary,
+                icon: roleIcon(role),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GuestCard extends StatelessWidget {
+  const _GuestCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Anda belum masuk', style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.x1),
+            Text(
+              'Dengan akun, Anda bisa memesan servis, menyimpan perangkat, dan '
+              'melihat garansinya.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.x4),
+            SerfixPrimaryButton(
+              label: 'Masuk atau daftar',
+              onPressed: context.read<AuthProvider>().logout,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuItem {
+  const _MenuItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.page,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget Function() page;
+}
+
+/// Tautan ke halaman lain, dikelompokkan dalam satu kartu.
+class _MenuCard extends StatelessWidget {
+  const _MenuCard({required this.items});
+
+  final List<_MenuItem> items;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Column(
+          children: [
+            for (final (index, item) in items.indexed) ...[
+              if (index > 0) const Divider(height: 1),
+              ListTile(
+                leading: Icon(item.icon),
+                title: Text(item.title),
+                subtitle: Text(item.subtitle),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => item.page()),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
 }

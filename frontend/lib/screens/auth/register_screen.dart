@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/field_checks.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/serfix_components.dart';
+import '../serfix/serfix_helpers.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -42,11 +43,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (success && mounted) {
       Navigator.of(context).pop();
     } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage ?? 'Registrasi gagal.'),
-          backgroundColor: AppColors.error,
-        ),
+      showSerfixMessage(
+        context,
+        auth.errorMessage ?? 'Akun Anda belum dibuat. Coba sekali lagi.',
+        error: true,
       );
     }
   }
@@ -91,8 +91,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     Text(
                       'Dengan akun, Anda bisa memesan teknisi, chat selama '
                       'servis, dan menyimpan riwayat perangkat serta garansinya.',
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant),
+                      style: theme.textTheme.bodyLarge
+                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: AppSpacing.x6),
                     TextFormField(
@@ -106,7 +106,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
-                              ? 'Nama wajib diisi'
+                              ? 'Nama belum diisi'
                               : null,
                     ),
                     const SizedBox(height: AppSpacing.x3),
@@ -119,15 +119,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         labelText: 'Email',
                         hintText: 'nama@email.com',
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Email wajib diisi';
-                        }
-                        if (!value.contains('@')) {
-                          return 'Format email tidak valid';
-                        }
-                        return null;
-                      },
+                      validator: checkEmail,
                     ),
                     const SizedBox(height: AppSpacing.x3),
                     TextFormField(
@@ -155,15 +147,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Password wajib diisi';
-                        }
-                        if (value.length < 6) {
-                          return 'Password minimal 6 karakter';
-                        }
-                        return null;
-                      },
+                      validator: checkNewPassword,
                     ),
                     const SizedBox(height: AppSpacing.x6),
                     SerfixPrimaryButton(

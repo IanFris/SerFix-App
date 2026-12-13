@@ -17,12 +17,12 @@ $db = (new Database())->getConnection();
 if ($action === 'request') {
     $email = trim((string)($input['email'] ?? ''));
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        sendResponse('error', 'Format email tidak valid.', null, 400);
+        sendResponse('error', 'Tulis email lengkap, misalnya nama@email.com.', null, 400);
     }
     enforceRateLimit($db, 'otp-request-ip:' . clientIp(), 10, 3600,
-        'Terlalu banyak permintaan OTP. Coba lagi nanti.');
+        'Terlalu banyak permintaan kode. Coba lagi satu jam lagi.');
     enforceRateLimit($db, 'otp-request-email:' . strtolower($email), 3, 900,
-        'Kode OTP sudah dikirim. Tunggu 15 menit sebelum meminta kode baru.');
+        'Kode sudah diminta beberapa kali. Tunggu 15 menit, lalu minta lagi.');
 
     $stmt = $db->prepare('SELECT id, name FROM users WHERE email = :email LIMIT 1');
     $stmt->execute([':email' => $email]);
@@ -41,7 +41,7 @@ if ($action === 'request') {
     }
 
     sendResponse('success',
-        'Jika email terdaftar, kode OTP telah dikirim. Kode berlaku 10 menit.',
+        'Kalau email ini terdaftar, kode 6 angkanya sudah dibuat dan berlaku 10 menit.',
         null);
 }
 
@@ -52,10 +52,10 @@ if ($action === 'reset') {
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) ||
         !preg_match('/^\d{6}$/', $otp) ||
         strlen($password) < 6 || strlen($password) > 72) {
-        sendResponse('error', 'Email, OTP, atau password baru tidak valid.', null, 400);
+        sendResponse('error', 'Kodenya 6 angka, dan password baru 6 sampai 72 karakter.', null, 400);
     }
     enforceRateLimit($db, 'otp-reset-ip:' . clientIp(), 20, 900,
-        'Terlalu banyak percobaan reset password. Coba lagi dalam 15 menit.');
+        'Terlalu banyak percobaan. Coba lagi 15 menit lagi.');
 
     $db->beginTransaction();
     try {
@@ -64,7 +64,7 @@ if ($action === 'reset') {
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$user) {
             $db->rollBack();
-            sendResponse('error', 'Kode OTP tidak valid atau sudah kedaluwarsa.', null, 400);
+            sendResponse('error', 'Kode salah atau sudah lewat 10 menit. Cek lagi, atau minta kode baru.', null, 400);
         }
 
         $otpHash = hash('sha256', $otp);
@@ -79,11 +79,11 @@ if ($action === 'reset') {
                           WHERE user_id = :user_id AND used_at IS NULL')
                ->execute([':user_id' => (int)$user['id']]);
             $db->commit();
-            sendResponse('error', 'Kode OTP tidak valid atau sudah kedaluwarsa.', null, 400);
+            sendResponse('error', 'Kode salah atau sudah lewat 10 menit. Cek lagi, atau minta kode baru.', null, 400);
         }
         if ((int)$token['attempts'] >= 5) {
             $db->rollBack();
-            sendResponse('error', 'Percobaan OTP terlalu banyak. Minta kode baru.', null, 429);
+            sendResponse('error', 'Kode ini sudah terlalu sering salah. Minta kode baru.', null, 429);
         }
 
         $passwordHash = password_hash($password, PASSWORD_BCRYPT);
@@ -100,7 +100,7 @@ if ($action === 'reset') {
     } catch (Throwable $exception) {
         if ($db->inTransaction()) $db->rollBack();
         error_log('SerFix password reset: ' . $exception->getMessage());
-        sendResponse('error', 'Password gagal diperbarui.', null, 500);
+        sendResponse('error', 'Password baru belum tersimpan. Coba lagi.', null, 500);
     }
 }
 
@@ -109,13 +109,13 @@ if ($action === 'change') {
     $currentPassword = (string)($input['current_password'] ?? '');
     $newPassword = (string)($input['new_password'] ?? '');
     if ($currentPassword === '' || strlen($newPassword) < 8 || strlen($newPassword) > 72) {
-        sendResponse('error', 'Password baru minimal 8 karakter dan password lama wajib diisi.', null, 400);
+        sendResponse('error', 'Isi password sekarang, lalu password baru 8 sampai 72 karakter.', null, 400);
     }
     $stmt = $db->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
     $stmt->execute([':id' => $user['id']]);
     $hash = (string)$stmt->fetchColumn();
     if ($hash === '' || !password_verify($currentPassword, $hash)) {
-        sendResponse('error', 'Password saat ini tidak sesuai.', null, 403);
+        sendResponse('error', 'Password sekarang salah. Coba ketik ulang.', null, 403);
     }
     $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
     $db->prepare('UPDATE users SET password_hash = :hash, updated_at = NOW() WHERE id = :id')

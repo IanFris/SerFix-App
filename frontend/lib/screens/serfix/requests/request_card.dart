@@ -1,9 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../../../widgets/technician_profile.dart';
@@ -26,10 +25,12 @@ class RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final provider = context.watch<SerfixProvider>();
     final role = provider.role;
-    final schedule = formatDateTime(request.scheduledAt);
     final status = orderStatusOf(request, viewer: role);
+    final toneColor = orderToneColor(status.tone, theme.brightness);
+    final findings = _findings(request);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.x4),
@@ -41,18 +42,16 @@ class RequestCard extends StatelessWidget {
                 // Ikon polos (tanpa kotak berwarna) agar tetap tenang di
                 // mode terang maupun gelap.
                 Icon(
-                  serviceIcon(request.service),
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  categoryIcon(request.service),
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: AppSpacing.x3),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(request.service,
-                          style: Theme.of(context).textTheme.titleSmall),
-                      Text(request.device,
-                          style: Theme.of(context).textTheme.bodySmall),
+                      Text(request.service, style: theme.textTheme.titleSmall),
+                      Text(request.device, style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ),
@@ -67,8 +66,8 @@ class RequestCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(AppSpacing.x3),
               decoration: BoxDecoration(
-                color: orderToneColor(status.tone, Theme.of(context).brightness)
-                    .withValues(alpha: status.needsAction ? 0.10 : 0.05),
+                color: toneColor.withValues(
+                    alpha: status.needsAction ? 0.10 : 0.05),
                 borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               ),
               child: Row(
@@ -79,73 +78,37 @@ class RequestCard extends StatelessWidget {
                         ? Icons.error_outline_rounded
                         : Icons.info_outline_rounded,
                     size: AppSpacing.iconSmall,
-                    color: orderToneColor(
-                        status.tone, Theme.of(context).brightness),
+                    color: toneColor,
                   ),
                   const SizedBox(width: AppSpacing.x2),
                   Expanded(
                     child: Text(
-                      status.needsAction
-                          ? 'Perlu tindakan Anda: ${status.description}'
-                          : status.description,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
+                      status.description,
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.onSurface),
                     ),
                   ),
                 ],
               ),
             ),
             const Divider(height: AppSpacing.x6),
-            DetailRow(icon: Icons.schedule_outlined, text: schedule),
-            const SizedBox(height: AppSpacing.x2),
-            if (role == SerfixRole.customer && request.technicianId != null)
-              InkWell(
-                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                onTap: () => showTechnicianProfile(
-                  context,
-                  technicianId: request.technicianId!,
-                  name: request.technicianName ?? 'Teknisi',
-                ),
-                child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(minHeight: AppSpacing.tapTarget),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: DetailRow(
-                          icon: Icons.engineering_outlined,
-                          text: 'Teknisi: ${request.technicianName ?? '-'}',
-                        ),
-                      ),
-                      Text(
-                        'Lihat profil',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                      ),
-                      Icon(Icons.chevron_right_rounded,
-                          color: Theme.of(context).colorScheme.primary),
-                    ],
-                  ),
-                ),
-              )
-            else
-              DetailRow(
-                icon: Icons.person_outline,
-                text: role == SerfixRole.customer
-                    ? 'Teknisi: menunggu konfirmasi'
-                    : 'Pelanggan: ${request.customerName}',
-              ),
-            const SizedBox(height: AppSpacing.x2),
             DetailRow(
-                icon: Icons.location_on_outlined,
-                text: '${request.area} · ${request.address}'),
+              icon: Icons.schedule_outlined,
+              text: friendlySchedule(request.scheduledAt),
+            ),
             const SizedBox(height: AppSpacing.x2),
-            Text('Keluhan: ${request.issue}',
-                maxLines: detailed ? 4 : 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall),
+            _PersonRow(request: request, role: role),
+            DetailRow(
+              icon: Icons.location_on_outlined,
+              text: joinFacts([request.area, request.address]),
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            Text(
+              'Keluhan: ${request.issue}',
+              maxLines: detailed ? 4 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: AppSpacing.x3),
             Row(
               children: [
@@ -156,173 +119,210 @@ class RequestCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.x2),
                 Expanded(
                   child: Text(
-                    'Estimasi ${formatRupiah(request.estimate)}'
-                    '${request.finalAmount == null ? '' : ' · Total ${formatRupiah(request.finalAmount!)}'}',
-                    style: Theme.of(context).textTheme.labelLarge,
+                    _costText(request),
+                    style: AppTypography.figures(theme.textTheme.labelLarge),
                   ),
                 ),
                 if (request.paymentStatus == 'paid')
                   const MiniTag(icon: Icons.check_circle, text: 'Lunas'),
               ],
             ),
-            if (request.diagnosis?.isNotEmpty == true ||
-                request.workDescription?.isNotEmpty == true ||
-                request.parts.isNotEmpty ||
-                request.warrantyEndsAt != null) ...[
+            if (findings.isNotEmpty) ...[
               const Divider(height: AppSpacing.x6),
-              if (request.diagnosis?.isNotEmpty == true)
-                Text('Diagnosis: ${request.diagnosis}'),
-              if (request.workDescription?.isNotEmpty == true)
-                Text('Pekerjaan: ${request.workDescription}'),
-              if (request.parts.isNotEmpty)
-                Text('Sparepart terpakai: ${request.parts.length} item'),
-              if (request.warrantyEndsAt != null)
-                Text('Garansi sampai ${formatDate(request.warrantyEndsAt!)}'),
+              for (final finding in findings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.x1),
+                  child: Text(finding, style: theme.textTheme.bodyMedium),
+                ),
             ],
-            if (_hasActions(provider, request)) ...[
-              const SizedBox(height: AppSpacing.x3),
-              const Divider(height: 1),
-              const SizedBox(height: AppSpacing.x2),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _buildActions(context, provider, role),
-              ),
-            ],
+            const SizedBox(height: AppSpacing.x3),
+            const Divider(height: 1),
+            const SizedBox(height: AppSpacing.x2),
+            Wrap(
+              spacing: AppSpacing.x2,
+              runSpacing: AppSpacing.x2,
+              children: _actions(context, provider, role),
+            ),
           ],
         ),
       ),
     );
   }
 
-  bool _hasActions(SerfixProvider provider, SerfixRequest request) {
-    return true;
-  }
-
-  List<Widget> _buildActions(
+  /// Langkah berikutnya lebih dulu, baru aksi pendukung. Yang tampil hanya
+  /// aksi yang memang diterima server untuk status dan peran ini.
+  List<Widget> _actions(
     BuildContext context,
     SerfixProvider provider,
     SerfixRole role,
   ) {
-    final actions = <Widget>[];
-    actions.add(OutlinedButton.icon(
-      onPressed: () => _openChat(context, provider, request),
-      icon: const Icon(Icons.chat_outlined, size: 17),
-      label: const Text('Chat'),
-    ));
-    actions.add(OutlinedButton.icon(
-      onPressed: () => openRequestTimeline(context, provider, request),
-      icon: const Icon(Icons.timeline_outlined, size: 17),
-      label: const Text('Riwayat'),
-    ));
-    actions.add(OutlinedButton.icon(
-      onPressed: () => openRequestAttachments(context, provider, request),
-      icon: const Icon(Icons.attach_file, size: 17),
-      label: const Text('Lampiran'),
-    ));
-    if (role == SerfixRole.admin &&
-        request.status == ServiceRequestStatus.requested) {
-      actions.add(OutlinedButton.icon(
-        onPressed: () => showAssignmentDialog(context, provider, request),
-        icon: const Icon(Icons.person_add_alt_1, size: 17),
-        label: const Text('Tugaskan teknisi'),
-      ));
-    }
-    if (request.status == ServiceRequestStatus.requested ||
-        request.status == ServiceRequestStatus.assigned ||
-        request.status == ServiceRequestStatus.waitingApproval) {
-      actions.add(OutlinedButton.icon(
-        onPressed: () => openRequestReschedule(context, provider, request),
-        icon: const Icon(Icons.edit_calendar_outlined, size: 17),
-        label: const Text('Jadwal'),
-      ));
-    }
-    if (role == SerfixRole.customer) {
-      if (request.status != ServiceRequestStatus.requested &&
-          request.status != ServiceRequestStatus.cancelled) {
-        actions.add(OutlinedButton.icon(
-          onPressed: () => showRequestTracking(context, provider, request),
-          icon: const Icon(Icons.location_on_outlined, size: 17),
-          label: const Text('Lacak'),
-        ));
-      }
-      if ((request.status == ServiceRequestStatus.assigned ||
-              request.status == ServiceRequestStatus.waitingApproval) &&
-          !request.estimateApproved) {
-        actions.add(FilledButton.tonalIcon(
-          onPressed: () => runWithFeedback(
-              context, () => provider.approveEstimate(request.id)),
-          icon: const Icon(Icons.price_check, size: 17),
-          label: const Text('Setujui estimasi'),
-        ));
-      }
-      if (request.status == ServiceRequestStatus.requested ||
-          request.status == ServiceRequestStatus.assigned ||
-          request.status == ServiceRequestStatus.waitingApproval ||
-          request.status == ServiceRequestStatus.inProgress) {
-        actions.add(TextButton.icon(
+    final customer = role == SerfixRole.customer;
+    final technician = role == SerfixRole.technician;
+    final status = request.status;
+    final beforeWork = status == ServiceRequestStatus.requested ||
+        status == ServiceRequestStatus.assigned ||
+        status == ServiceRequestStatus.waitingApproval;
+    final working = status == ServiceRequestStatus.inProgress;
+    final completed = status == ServiceRequestStatus.completed;
+    final open = beforeWork || working;
+    final amount = request.finalAmount ?? request.estimate;
+    final rupiah = amount > 0 ? ' ${formatRupiah(amount)}' : '';
+
+    Widget primary(IconData icon, String label, VoidCallback onPressed) =>
+        FilledButton.tonalIcon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+        );
+    Widget secondary(IconData icon, String label, VoidCallback onPressed) =>
+        OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 17),
+          label: Text(label),
+        );
+
+    return [
+      if (customer && request.awaitsApproval)
+        primary(Icons.price_check, 'Setujui$rupiah',
+            () => approveEstimate(context, provider, request)),
+      if (customer && request.awaitsPayment)
+        primary(Icons.payments_outlined, 'Bayar$rupiah',
+            () => startPayment(context, provider, request)),
+      if (role == SerfixRole.admin && status == ServiceRequestStatus.requested)
+        primary(Icons.person_add_alt_1, 'Tugaskan teknisi',
+            () => showAssignmentDialog(context, provider, request)),
+      if (technician &&
+          status == ServiceRequestStatus.assigned &&
+          request.estimateApproved)
+        primary(Icons.play_arrow, 'Mulai servis',
+            () => startWork(context, provider, request)),
+      if (technician && working)
+        primary(Icons.task_alt, 'Tandai selesai',
+            () => confirmCompleteRequest(context, provider, request)),
+      if (technician && beforeWork)
+        secondary(Icons.near_me_outlined, 'Kabari pelanggan',
+            () => updateRequestTracking(context, provider, request)),
+      if (technician && open)
+        secondary(Icons.assignment_outlined, 'Catat pekerjaan',
+            () => showWorkOrderDialog(context, provider, request)),
+      if (customer && open && request.technicianId != null)
+        secondary(Icons.location_on_outlined, 'Lacak teknisi',
+            () => showRequestTracking(context, provider, request)),
+      if (customer && completed) ...[
+        secondary(Icons.star_outline, 'Beri ulasan',
+            () => openRequestReview(context, provider, request)),
+        secondary(Icons.picture_as_pdf_outlined, 'Nota PDF',
+            () => openRequestInvoice(context, provider, request)),
+      ],
+      secondary(Icons.chat_outlined, 'Chat',
+          () => MessageList.openChat(context, request)),
+      secondary(Icons.timeline_outlined, 'Rincian',
+          () => openRequestTimeline(context, provider, request)),
+      secondary(Icons.photo_camera_outlined, 'Foto & bukti',
+          () => openRequestAttachments(context, provider, request)),
+      if (beforeWork)
+        secondary(Icons.edit_calendar_outlined, 'Ubah jadwal',
+            () => openRequestReschedule(context, provider, request)),
+      if (customer && open)
+        TextButton.icon(
           onPressed: () => confirmCancelRequest(context, provider, request),
           icon: const Icon(Icons.cancel_outlined, size: 17),
           label: const Text('Batalkan'),
-        ));
-      }
-      if (request.status == ServiceRequestStatus.completed &&
-          request.paymentStatus != 'paid') {
-        actions.add(OutlinedButton.icon(
-          onPressed: () => startPayment(context, provider, request),
-          icon: const Icon(Icons.payments_outlined, size: 17),
-          label: const Text('Bayar servis'),
-        ));
-      }
-      if (request.status == ServiceRequestStatus.completed) {
-        actions.add(OutlinedButton.icon(
-          onPressed: () => openRequestReview(context, provider, request),
-          icon: const Icon(Icons.star_outline, size: 17),
-          label: const Text('Beri rating'),
-        ));
-        actions.add(OutlinedButton.icon(
-          onPressed: () => openRequestInvoice(context, provider, request),
-          icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
-          label: const Text('Invoice PDF'),
-        ));
-      }
+        ),
+    ];
+  }
+}
+
+/// Biaya sesuai tahapnya: perkiraan, sudah disetujui, atau total akhir.
+String _costText(SerfixRequest request) {
+  final total = request.finalAmount;
+  if (total != null) return 'Total ${formatRupiah(total)}';
+  final estimate = formatRupiah(request.estimate);
+  return request.estimateApproved
+      ? 'Biaya disetujui $estimate'
+      : 'Perkiraan biaya $estimate';
+}
+
+/// Catatan teknisi yang berguna bagi pelanggan, satu hal per baris.
+List<String> _findings(SerfixRequest request) {
+  final diagnosis = request.diagnosis?.trim() ?? '';
+  final work = request.workDescription?.trim() ?? '';
+  final warrantyEnds = request.warrantyEndsAt;
+  final parts =
+      request.parts.map((part) => '${part.name} ×${part.quantity}').join(', ');
+  return [
+    if (diagnosis.isNotEmpty) 'Hasil pemeriksaan: $diagnosis',
+    if (work.isNotEmpty) 'Yang dikerjakan: $work',
+    if (parts.isNotEmpty) 'Sparepart: $parts',
+    if (warrantyEnds != null) 'Garansi sampai ${formatDate(warrantyEnds)}',
+  ];
+}
+
+/// Lawan bicara pembaca: teknisi untuk pelanggan, pelanggan untuk staf.
+class _PersonRow extends StatelessWidget {
+  const _PersonRow({required this.request, required this.role});
+
+  final SerfixRequest request;
+  final SerfixRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    final technicianId = request.technicianId;
+    final technicianName = request.technicianName;
+    // Pesanan batal tanpa teknisi tidak perlu keterangan teknisi.
+    if (role == SerfixRole.customer &&
+        technicianId == null &&
+        request.status == ServiceRequestStatus.cancelled) {
+      return const SizedBox.shrink();
     }
-    if (role == SerfixRole.technician) {
-      if (request.status != ServiceRequestStatus.completed &&
-          request.status != ServiceRequestStatus.cancelled) {
-        actions.add(OutlinedButton.icon(
-          onPressed: () => updateRequestTracking(context, provider, request),
-          icon: const Icon(Icons.near_me_outlined, size: 17),
-          label: const Text('Update lokasi'),
-        ));
-      }
-      if (request.status == ServiceRequestStatus.assigned &&
-          request.estimateApproved) {
-        actions.add(FilledButton.tonalIcon(
-          onPressed: () =>
-              runWithFeedback(context, () => provider.startWork(request.id)),
-          icon: const Icon(Icons.play_arrow, size: 18),
-          label: const Text('Mulai servis'),
-        ));
-      }
-      actions.add(OutlinedButton.icon(
-        onPressed: () => showWorkOrderDialog(context, provider, request),
-        icon: const Icon(Icons.assignment_outlined, size: 17),
-        label: const Text('Work order'),
-      ));
-      if (request.status == ServiceRequestStatus.inProgress) {
-        actions.add(TextButton.icon(
-          onPressed: () => confirmCompleteRequest(context, provider, request),
-          icon: const Icon(Icons.task_alt, size: 17),
-          label: const Text('Selesaikan servis'),
-        ));
-      }
-    }
-    return actions;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.x2),
+      child: role != SerfixRole.customer
+          ? DetailRow(
+              icon: Icons.person_outline,
+              text: joinFacts([
+                'Pelanggan: ${request.customerName}',
+                if (role != SerfixRole.technician && technicianName != null)
+                  'Teknisi: $technicianName',
+              ]),
+            )
+          : technicianId == null
+              ? const DetailRow(
+                  icon: Icons.engineering_outlined,
+                  text: 'Teknisi belum ditentukan',
+                )
+              : _technicianLink(context, technicianId, technicianName),
+    );
   }
 
-  Future<void> _openChat(BuildContext context, SerfixProvider provider,
-      SerfixRequest request) async {
-    await MessageList.openChat(context, request);
+  Widget _technicianLink(BuildContext context, int id, String? name) {
+    final theme = Theme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+      onTap: () => showTechnicianProfile(
+        context,
+        technicianId: id,
+        name: name ?? 'Teknisi',
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.tapTarget),
+        child: Row(
+          children: [
+            Expanded(
+              child: DetailRow(
+                icon: Icons.engineering_outlined,
+                text: name == null ? 'Teknisi' : 'Teknisi: $name',
+              ),
+            ),
+            Text(
+              'Lihat profil',
+              style: theme.textTheme.labelLarge
+                  ?.copyWith(color: theme.colorScheme.primary),
+            ),
+            Icon(Icons.chevron_right_rounded, color: theme.colorScheme.primary),
+          ],
+        ),
+      ),
+    );
   }
 }

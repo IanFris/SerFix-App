@@ -38,9 +38,14 @@ $action = $input['action'] ?? 'claim';
 if ($action === 'claim' && $user['role'] === 'customer') {
     $warrantyId = filter_var($input['warranty_id'] ?? null, FILTER_VALIDATE_INT);
     $description = trim((string)($input['description'] ?? ''));
-    if ($warrantyId === false || $warrantyId === null || $warrantyId < 1 ||
-        $description === '' || mb_strlen($description) > 5000) {
-        sendResponse('error', 'Garansi dan keterangan klaim wajib diisi.', null, 400);
+    $problem = match (true) {
+        !$warrantyId || $warrantyId < 1 => 'Garansi ini tidak ditemukan.',
+        $description === '' => 'Ceritakan dulu masalah yang muncul lagi.',
+        mb_strlen($description) > 5000 => 'Keterangannya maksimal 5.000 karakter.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $db->beginTransaction();
     try {
@@ -54,7 +59,7 @@ if ($action === 'claim' && $user['role'] === 'customer') {
         if (!$warranty || $warranty['status'] !== 'active' ||
             $warranty['ends_at'] < date('Y-m-d')) {
             $db->rollBack();
-            sendResponse('error', 'Garansi tidak ditemukan, tidak aktif, atau sudah berakhir.', null, 409);
+            sendResponse('error', 'Garansi ini sudah lewat atau sudah diklaim.', null, 409);
         }
         $claim = $db->prepare(
             'INSERT INTO warranty_claims (warranty_id, customer_id, description)
@@ -69,7 +74,8 @@ if ($action === 'claim' && $user['role'] === 'customer') {
         $db->prepare('UPDATE warranties SET status = "claimed" WHERE id = :id')
             ->execute([':id' => $warrantyId]);
         notifyUsers($db, staffUserIds($db), (int)$warranty['service_request_id'], 'Klaim garansi baru',
-            sprintf('Klaim garansi untuk servis #%d menunggu keputusan.', (int)$warranty['service_request_id']),
+            sprintf('Pesanan #%d: %s', (int)$warranty['service_request_id'],
+                mb_strlen($description) > 140 ? mb_substr($description, 0, 137) . '...' : $description),
             'warranty');
         $db->commit();
         sendResponse('success', 'Klaim garansi dikirim untuk ditinjau admin.', [
@@ -81,7 +87,7 @@ if ($action === 'claim' && $user['role'] === 'customer') {
             $db->rollBack();
         }
         error_log('SerFix warranty claim: ' . $exception->getMessage());
-        sendResponse('error', 'Klaim garansi gagal dikirim.', null, 500);
+        sendResponse('error', 'Klaim Anda belum terkirim. Coba lagi.', null, 500);
     }
 }
 
@@ -89,9 +95,14 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
     $claimId = filter_var($input['claim_id'] ?? null, FILTER_VALIDATE_INT);
     $decision = $input['decision'] ?? '';
     $notes = trim((string)($input['decision_notes'] ?? ''));
-    if ($claimId === false || $claimId === null || $claimId < 1 ||
-        !in_array($decision, ['approved', 'rejected'], true) || mb_strlen($notes) > 500) {
-        sendResponse('error', 'Keputusan klaim tidak valid.', null, 400);
+    $problem = match (true) {
+        !$claimId || $claimId < 1 => 'Klaim ini tidak ditemukan.',
+        !in_array($decision, ['approved', 'rejected'], true) => 'Pilih setujui atau tolak untuk klaim ini.',
+        mb_strlen($notes) > 500 => 'Catatannya maksimal 500 karakter.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $db->beginTransaction();
     try {
@@ -104,7 +115,7 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
         $row = $claim->fetch(PDO::FETCH_ASSOC);
         if (!$row || $row['status'] !== 'pending') {
             $db->rollBack();
-            sendResponse('error', 'Klaim tidak ditemukan atau sudah diputuskan.', null, 409);
+            sendResponse('error', 'Klaim ini sudah diputuskan. Muat ulang daftarnya.', null, 409);
         }
         $db->prepare(
             'UPDATE warranty_claims SET status = :status, decision_notes = :notes,
@@ -122,8 +133,10 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
         notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'],
             $decision === 'approved' ? 'Klaim garansi disetujui' : 'Klaim garansi ditolak',
             $decision === 'approved'
-                ? 'Klaim garansi Anda disetujui. Tim kami akan menghubungi Anda.'
-                : 'Klaim garansi Anda ditolak.' . ($notes !== '' ? ' Catatan: ' . $notes : ''),
+                ? sprintf('Klaim untuk pesanan #%d disetujui. Jadwal perbaikannya kami atur lewat chat pesanan itu.',
+                    (int)$row['service_request_id'])
+                : sprintf('Klaim untuk pesanan #%d belum bisa kami terima.%s', (int)$row['service_request_id'],
+                    $notes !== '' ? ' Alasannya: ' . $notes : ''),
             'warranty');
         $db->commit();
         sendResponse('success', 'Keputusan klaim garansi disimpan.', null);
@@ -132,8 +145,8 @@ if ($action === 'decide' && in_array($user['role'], ['admin', 'manager'], true))
             $db->rollBack();
         }
         error_log('SerFix warranty decision: ' . $exception->getMessage());
-        sendResponse('error', 'Keputusan klaim gagal disimpan.', null, 500);
+        sendResponse('error', 'Keputusan klaim belum tersimpan. Coba lagi.', null, 500);
     }
 }
 
-sendResponse('error', 'Aksi garansi tidak diizinkan.', null, 403);
+sendResponse('error', 'Akun Anda tidak punya izin untuk ini.', null, 403);

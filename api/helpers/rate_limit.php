@@ -10,7 +10,7 @@
  * Bila tabel belum ada (migrasi belum diimpor) limiter dilewati dan dicatat.
  */
 function enforceRateLimit(PDO $db, string $bucket, int $maxHits, int $windowSeconds,
-                          string $message = 'Terlalu banyak permintaan. Coba lagi nanti.'): void {
+                          string $message = 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'): void {
     $key = hash('sha256', $bucket);
     try {
         if (random_int(1, 50) === 1) {

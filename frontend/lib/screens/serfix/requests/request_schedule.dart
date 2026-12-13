@@ -7,208 +7,254 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
+import '../status_labels.dart';
+import '../widgets/text_prompt_dialog.dart';
 
-Future<void> openRequestReschedule(BuildContext context,
-    SerfixProvider provider, SerfixRequest request) async {
-  final currentUserId = context.read<AuthProvider>().currentUser?.id;
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (sheetContext, setSheetState) {
-        final future = provider.getReschedules(request.id);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.x4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Penjadwalan ulang #${request.id}',
-                        style: Theme.of(sheetContext).textTheme.titleLarge,
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () async {
-                        await _proposeNewSchedule(
-                            sheetContext, provider, request);
-                        setSheetState(() {});
-                      },
-                      icon: const Icon(Icons.edit_calendar_outlined, size: 16),
-                      label: const Text('Usulkan baru'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.x3),
-                FutureBuilder<List<RescheduleProposal>>(
-                  future: future,
-                  builder: (_, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    final items = snapshot.data ?? [];
-                    if (items.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Text(
-                            'Belum ada usulan perubahan jadwal untuk pesanan ini.'),
-                      );
-                    }
-                    return ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 340),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: items.length,
-                        separatorBuilder: (_, __) => const Divider(),
-                        itemBuilder: (_, index) {
-                          final item = items[index];
-                          final id = item.id;
-                          final proposedBy = item.proposedBy;
-                          final status = item.status;
-                          final canRespond = status == 'pending' &&
-                              currentUserId != null &&
-                              proposedBy != currentUserId;
-                          final when = item.proposedAt;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(Icons.schedule_outlined),
-                                title: Text(when == null
-                                    ? item.rawProposedAt
-                                    : formatDateTime(when.toLocal())),
-                                subtitle: Text(
-                                  'Pengusul: ${item.proposerName ?? 'Pengguna'} · Status: $status'
-                                  '${item.reason.isNotEmpty ? '\nAlasan: ${item.reason}' : ''}',
-                                ),
-                              ),
-                              if (canRespond && id > 0)
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    FilledButton.tonalIcon(
-                                      onPressed: () async {
-                                        await runWithFeedback(sheetContext,
-                                            () async {
-                                          await provider.respondReschedule(
-                                            requestId: request.id,
-                                            proposalId: id,
-                                            decision: 'approved',
-                                          );
-                                          await provider.refresh();
-                                        });
-                                        setSheetState(() {});
-                                      },
-                                      icon: const Icon(Icons.check, size: 16),
-                                      label: const Text('Setujui'),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () async {
-                                        await runWithFeedback(sheetContext,
-                                            () async {
-                                          await provider.respondReschedule(
-                                            requestId: request.id,
-                                            proposalId: id,
-                                            decision: 'rejected',
-                                          );
-                                        });
-                                        setSheetState(() {});
-                                      },
-                                      icon: const Icon(Icons.close, size: 16),
-                                      label: const Text('Tolak'),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
+/// Lembar ubah jadwal: jadwal sekarang, usulan yang masuk, dan tombol untuk
+/// mengusulkan waktu lain.
+Future<void> openRequestReschedule(
+  BuildContext context,
+  SerfixProvider provider,
+  SerfixRequest request,
+) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _RescheduleSheet(request: request),
+    );
+
+class _RescheduleSheet extends StatefulWidget {
+  const _RescheduleSheet({required this.request});
+
+  final SerfixRequest request;
+
+  @override
+  State<_RescheduleSheet> createState() => _RescheduleSheetState();
 }
 
-Future<void> _proposeNewSchedule(BuildContext context, SerfixProvider provider,
-    SerfixRequest request) async {
-  final now = DateTime.now();
-  final firstAvailableTime = now.add(const Duration(minutes: 5));
-  final firstDate = DateTime(now.year, now.month, now.day);
-  final initialDate = request.scheduledAt.isAfter(firstAvailableTime)
-      ? request.scheduledAt
-      : firstAvailableTime;
-  final date = await showDatePicker(
-    context: context,
-    initialDate: DateTime(initialDate.year, initialDate.month, initialDate.day),
-    firstDate: firstDate,
-    lastDate: firstDate.add(const Duration(days: 365)),
-  );
-  if (date == null || !context.mounted) return;
-  final time = await showTimePicker(
-    context: context,
-    initialTime: TimeOfDay.fromDateTime(initialDate),
-  );
-  if (time == null || !context.mounted) return;
-  final scheduled =
-      DateTime(date.year, date.month, date.day, time.hour, time.minute);
-  if (!scheduled.isAfter(DateTime.now())) {
-    showSerfixMessage(context, 'Pilih waktu setelah waktu saat ini.',
-        error: true);
-    return;
-  }
-  final reasonCtrl = TextEditingController();
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Alasan perubahan jadwal'),
-      content: TextField(
-        controller: reasonCtrl,
-        maxLines: 2,
-        decoration: const InputDecoration(
-          labelText: 'Alasan (opsional)',
-          hintText: 'Contoh: Ada keperluan mendadak di jam sebelumnya',
+class _RescheduleSheetState extends State<_RescheduleSheet> {
+  late final SerfixProvider _provider = context.read<SerfixProvider>();
+  late Future<List<RescheduleProposal>> _proposals = _fetch();
+
+  int get _requestId => widget.request.id;
+
+  Future<List<RescheduleProposal>> _fetch() =>
+      _provider.getReschedules(_requestId);
+
+  void _reload() => setState(() => _proposals = _fetch());
+
+  /// Pihak yang harus setuju sebelum jadwal berubah, mengikuti aturan server.
+  String get _approver => switch (_provider.role) {
+        SerfixRole.customer =>
+          widget.request.technicianId == null ? 'admin' : 'teknisi atau admin',
+        SerfixRole.technician => 'pelanggan atau admin',
+        _ => 'pelanggan',
+      };
+
+  bool _canRespond(RescheduleProposal proposal, int? userId) =>
+      proposal.isPending &&
+      proposal.id > 0 &&
+      userId != null &&
+      proposal.proposedBy != userId &&
+      // Teknisi hanya boleh menjawab usulan pelanggan.
+      (_provider.role != SerfixRole.technician ||
+          proposal.proposedBy == widget.request.customerId);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
+    final userId = context.read<AuthProvider>().currentUser?.id;
+    final current = provider.requests
+            .where((request) => request.id == _requestId)
+            .firstOrNull ??
+        widget.request;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Ubah jadwal', style: theme.textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.x1),
+            Text(
+              'Sekarang: ${friendlySchedule(current.scheduledAt)}',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.x4),
+            Flexible(
+              child: FutureBuilder<List<RescheduleProposal>>(
+                future: _proposals,
+                builder: (_, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.all(AppSpacing.x5),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(friendlyError(snapshot.error!)),
+                        TextButton(
+                          onPressed: _reload,
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    );
+                  }
+                  final items = snapshot.data ?? [];
+                  if (items.isEmpty) {
+                    return const Text('Belum ada yang mengusulkan waktu lain.');
+                  }
+                  return ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const Divider(),
+                    itemBuilder: (_, index) => _proposalTile(items[index],
+                        _canRespond(items[index], userId), userId),
+                  );
+                },
+              ),
+            ),
+            // Manajer hanya menjawab usulan; server menolak usulan darinya.
+            if (provider.role != SerfixRole.manager) ...[
+              const SizedBox(height: AppSpacing.x4),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => _propose(current),
+                  child: const Text('Usulkan waktu lain'),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.x2),
+              Text(
+                'Jadwal berubah setelah $_approver setuju.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Batal')),
-        FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Kirim usulan')),
-      ],
-    ),
-  );
-  if (confirmed == true && context.mounted) {
-    try {
-      await provider.proposeReschedule(
-        requestId: request.id,
-        scheduledAt: scheduled,
-        reason: reasonCtrl.text.trim(),
-      );
-      if (context.mounted) {
-        showSerfixMessage(context, 'Usulan jadwal dikirim untuk persetujuan.');
-      }
-    } catch (error) {
-      if (context.mounted) {
-        showSerfixMessage(context, error.toString(), error: true);
-      }
-    }
+    );
   }
-  reasonCtrl.dispose();
+
+  Widget _proposalTile(
+    RescheduleProposal proposal,
+    bool canRespond,
+    int? userId,
+  ) {
+    final proposer = proposal.proposedBy == userId
+        ? 'Usulan Anda'
+        : 'Usulan ${proposal.proposerName ?? 'pihak lain'}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.schedule_outlined),
+          title: Text(_proposedTime(proposal)),
+          subtitle: Text(
+            [
+              joinFacts([proposer, rescheduleStatusLabel(proposal.status)]),
+              if (proposal.reason.isNotEmpty) 'Alasan: ${proposal.reason}',
+            ].join('\n'),
+          ),
+        ),
+        if (canRespond)
+          Wrap(
+            spacing: AppSpacing.x2,
+            children: [
+              FilledButton.tonal(
+                onPressed: () => _respond(proposal, approve: true),
+                child: const Text('Setujui'),
+              ),
+              TextButton(
+                onPressed: () => _respond(proposal, approve: false),
+                child: const Text('Tolak'),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  String _proposedTime(RescheduleProposal proposal) {
+    final at = proposal.proposedAt;
+    return at == null ? proposal.rawProposedAt : friendlySchedule(at.toLocal());
+  }
+
+  Future<void> _respond(
+    RescheduleProposal proposal, {
+    required bool approve,
+  }) async {
+    await runWithFeedback(
+      context,
+      () async {
+        await _provider.respondReschedule(
+          requestId: _requestId,
+          proposalId: proposal.id,
+          decision: approve ? 'approved' : 'rejected',
+        );
+        if (approve) await _provider.refresh();
+      },
+      success: approve
+          ? 'Jadwal diganti ke ${_proposedTime(proposal)}.'
+          : 'Usulan ditolak. Jadwal lama tetap berlaku.',
+    );
+    if (mounted) _reload();
+  }
+
+  Future<void> _propose(SerfixRequest current) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final suggested = current.scheduledAt.isAfter(now)
+        ? current.scheduledAt
+        : now.add(const Duration(hours: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime(suggested.year, suggested.month, suggested.day),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+      helpText: 'Tanggal baru',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(suggested),
+      helpText: 'Jam baru',
+    );
+    if (time == null || !mounted) return;
+    final proposed =
+        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!proposed.isAfter(DateTime.now())) {
+      showSerfixMessage(
+          context, 'Waktu itu sudah lewat. Pilih waktu yang akan datang.',
+          error: true);
+      return;
+    }
+    final reason = await showTextPrompt(
+      context,
+      title: 'Usulkan ${friendlySchedule(proposed)}?',
+      label: 'Alasan (opsional)',
+      hint: 'Contoh: siang itu tidak ada orang di rumah',
+      submitLabel: 'Kirim usulan',
+      optional: true,
+    );
+    if (reason == null || !mounted) return;
+    await runWithFeedback(
+      context,
+      () => _provider.proposeReschedule(
+        requestId: _requestId,
+        scheduledAt: proposed,
+        reason: reason,
+      ),
+      success: 'Usulan terkirim. Jadwal berubah setelah $_approver setuju.',
+    );
+    if (mounted) _reload();
+  }
 }

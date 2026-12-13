@@ -163,7 +163,7 @@ try {
         ]);
         $db->prepare(
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
-             VALUES (:request_id, NULL, "assigned", "Admin menugaskan teknisi dan mengonfirmasi jadwal.")'
+             VALUES (:request_id, NULL, "assigned", "Teknisi ditugaskan dan jadwalnya dikonfirmasi.")'
         )->execute([':request_id' => $requestId]);
         $db->commit();
         admin_set_flash('success', 'Teknisi ditugaskan dan jadwal dikonfirmasi.');
@@ -223,7 +223,9 @@ try {
         )->execute([
             ':request_id' => $row['service_request_id'],
             ':event_type' => 'payment_' . $decision,
-            ':description' => $decision === 'paid' ? 'Admin memverifikasi pembayaran.' : 'Admin menolak pembayaran.',
+            ':description' => $decision === 'paid'
+                ? 'Pembayaran diterima. Pesanan ini lunas.'
+                : 'Pembayaran ditolak. Pelanggan bisa membayar lagi.',
         ]);
         $db->commit();
         admin_set_flash('success', 'Status pembayaran diperbarui.');

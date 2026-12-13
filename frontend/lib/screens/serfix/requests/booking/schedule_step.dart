@@ -89,7 +89,8 @@ class BookingScheduleStep extends StatelessWidget {
         const SizedBox(height: AppSpacing.x3),
         if (!isAreaOperatingDay(area, selectedDate))
           Text(
-            'Area $areaName tidak beroperasi pada hari ini. '
+            '$areaName tutup setiap hari '
+            '${bookingFullDayNames[selectedDate.weekday - 1]}. '
             'Pilih tanggal lain.',
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.error),
@@ -98,10 +99,13 @@ class BookingScheduleStep extends StatelessWidget {
           const SerfixSkeleton(height: 44, radius: AppSpacing.radiusMd)
         else if (slots.every((slot) => !slot.$2))
           Text(
-            availability != null
-                ? 'Semua teknisi di $areaName sudah penuh '
-                    'pada tanggal ini. Pilih tanggal lain.'
-                : 'Tidak ada slot tersisa pada tanggal ini. Pilih tanggal lain.',
+            slots.isEmpty
+                ? 'Jam buka tanggal ini terlalu pendek untuk servis ini. Pilih '
+                    'tanggal lain.'
+                : slots.every((slot) => isSlotPast(selectedDate, slot.$1))
+                    ? 'Jam layanan hari ini sudah lewat. Pilih tanggal lain.'
+                    : 'Teknisi di $areaName sudah penuh pada tanggal ini. Pilih '
+                        'tanggal lain.',
             style: theme.textTheme.bodySmall,
           )
         else
@@ -125,12 +129,11 @@ class BookingScheduleStep extends StatelessWidget {
         const SizedBox(height: AppSpacing.x1),
         Text(
           area == null
-              ? 'Pilih area di langkah 4 untuk melihat ketersediaan teknisi. '
-                  'Jam layanan umum 08.00–17.00.'
-              : 'Jam layanan $areaName: '
+              ? 'Pilih area di langkah 4 untuk melihat jam yang masih kosong.'
+              : 'Jam layanan $areaName '
                   '${formatSlotTime(parseAreaTime(area.openingTime, bookingDefaultOpening))}–'
                   '${formatSlotTime(parseAreaTime(area.closingTime, bookingDefaultClosing))}. '
-                  'Teknisi dikonfirmasi setelah pesanan dikirim.',
+                  'Teknisinya kami tentukan setelah pesanan masuk.',
           style: theme.textTheme.bodySmall,
         ),
       ],
@@ -140,6 +143,7 @@ class BookingScheduleStep extends StatelessWidget {
   Widget _slotChip(ThemeData theme, TimeOfDay time, bool enabled,
       Map<String, int>? availability) {
     final available = availability?[bookingSlotKey(time)] ?? 0;
+    final past = isSlotPast(selectedDate, time);
     return ChoiceChip(
       label: availability == null
           ? Text(formatSlotTime(time))
@@ -148,7 +152,11 @@ class BookingScheduleStep extends StatelessWidget {
               children: [
                 Text(formatSlotTime(time)),
                 Text(
-                  available > 0 ? '$available teknisi' : 'Penuh',
+                  past
+                      ? 'Lewat'
+                      : available > 0
+                          ? '$available teknisi'
+                          : 'Penuh',
                   style: theme.textTheme.labelSmall,
                 ),
               ],
@@ -157,9 +165,9 @@ class BookingScheduleStep extends StatelessWidget {
       onSelected: enabled ? (_) => onTimeSelected(time) : null,
       tooltip: enabled
           ? null
-          : (availability != null && available == 0
-              ? 'Teknisi penuh'
-              : 'Slot sudah lewat'),
+          : past
+              ? 'Jamnya sudah lewat'
+              : 'Teknisi penuh di jam ini',
     );
   }
 }

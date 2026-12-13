@@ -9,6 +9,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../../../widgets/serfix_components.dart';
+import '../requests/booking/booking_schedule.dart' show formatSlotTime;
 import '../serfix_helpers.dart';
 
 class MessageList extends StatelessWidget {
@@ -25,15 +26,23 @@ class MessageList extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
       children: [
         if (showHeading) ...[
-          Text('Pesan', style: Theme.of(context).textTheme.titleLarge),
+          Text('Chat', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
-          const Text('Percakapan untuk setiap servis.'),
+          const Text('Setiap pesanan punya chat sendiri.'),
           const SizedBox(height: 14),
         ],
         if (requests.isEmpty)
-          const SerfixEmptyState(
-            title: 'Belum ada percakapan',
-            message: 'Chat tersedia setelah ada pengajuan servis.',
+          SerfixEmptyState(
+            title: 'Belum ada chat',
+            message: switch (provider.role) {
+              SerfixRole.customer =>
+                'Setelah Anda memesan servis, chat dengan teknisinya muncul '
+                    'di sini.',
+              SerfixRole.technician =>
+                'Setelah Anda ditugaskan ke sebuah pesanan, chat dengan '
+                    'pelanggannya muncul di sini.',
+              _ => 'Chat muncul di sini setelah ada pesanan masuk.',
+            },
           )
         else
           ...requests.map((request) {
@@ -53,14 +62,14 @@ class MessageList extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        SerfixAvatar(name: contact, radius: 24),
+                        SerfixAvatar(name: contact ?? '', radius: 24),
                         const SizedBox(width: AppSpacing.x3),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                contact,
+                                contact ?? _noTechnician,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -70,7 +79,11 @@ class MessageList extends StatelessWidget {
                               ),
                               const SizedBox(height: AppSpacing.x1),
                               Text(
-                                '${request.service} · ${orderStatusOf(request, viewer: context.read<SerfixProvider>().role).label}',
+                                joinFacts([
+                                  request.service,
+                                  orderStatusOf(request, viewer: provider.role)
+                                      .label,
+                                ]),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall,
@@ -100,14 +113,11 @@ class MessageList extends StatelessWidget {
                   ? null
                   : () => provider.loadMoreRequests().catchError(
                         (Object error) {
-                          if (context.mounted) {
-                            showSerfixMessage(context, error.toString(),
-                                error: true);
-                          }
+                          if (context.mounted) showSerfixError(context, error);
                         },
                       ),
               icon: const Icon(Icons.expand_more),
-              label: const Text('Muat percakapan lama'),
+              label: const Text('Muat chat yang lebih lama'),
             ),
           ),
       ],
@@ -133,6 +143,9 @@ class _ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<_ChatScreen> {
+  /// Batas panjang pesan di server.
+  static const _maxMessageLength = 5000;
+
   final _messageController = TextEditingController();
   List<ChatMessage> _messages = [];
   bool _loading = true;
@@ -170,13 +183,10 @@ class _ChatScreenState extends State<_ChatScreen> {
           _loadError = null;
         });
       }
-    } catch (_) {
+    } catch (error) {
       // Kegagalan refresh latar belakang tidak menimpa percakapan yang tampil.
       if (mounted && !background) {
-        setState(() {
-          _loadError =
-              'Pesan belum dapat dimuat. Periksa koneksi lalu coba lagi.';
-        });
+        setState(() => _loadError = friendlyError(error));
       }
     } finally {
       if (mounted && _loading) setState(() => _loading = false);
@@ -187,15 +197,20 @@ class _ChatScreenState extends State<_ChatScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
+    var sent = false;
     try {
       await context.read<SerfixProvider>().sendMessage(widget.request.id, text);
+      sent = true;
       _messageController.clear();
-      await _load();
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      // Tulisannya tetap ada di kolom, jadi bisa langsung dikirim ulang.
+      if (mounted) showSerfixError(context, error);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+    // Pesannya sudah terkirim. Bila memuat ulang gagal, percakapan yang
+    // tampil tidak diganti pesan error.
+    if (sent) await _load(background: true);
   }
 
   @override
@@ -205,10 +220,29 @@ class _ChatScreenState extends State<_ChatScreen> {
     super.dispose();
   }
 
+  /// Nama pengirim untuk pesan yang bukan dari lawan bicara utama, supaya
+  /// balasan admin tidak terbaca seolah-olah dari teknisi.
+  String? _otherSender(
+      ChatMessage message, SerfixRequest request, String? contact) {
+    final name = message.senderName.trim();
+    if (name.isEmpty || name == contact) return null;
+    final isParty = message.senderId == request.customerId ||
+        message.senderId == request.technicianId;
+    return isParty ? name : '$name (SerFix)';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final user = context.watch<AuthProvider>().currentUser;
-    final contact = _chatContactName(user, widget.request);
+    // Teknisi bisa baru ditugaskan selagi layar ini terbuka.
+    final request = context
+            .watch<SerfixProvider>()
+            .requests
+            .where((item) => item.id == widget.request.id)
+            .firstOrNull ??
+        widget.request;
+    final contact = _chatContactName(user, request);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -219,7 +253,7 @@ class _ChatScreenState extends State<_ChatScreen> {
         titleSpacing: 0,
         title: Row(
           children: [
-            SerfixAvatar(name: contact, radius: 18),
+            SerfixAvatar(name: contact ?? '', radius: 18),
             const SizedBox(width: AppSpacing.x2),
             Expanded(
               child: Column(
@@ -227,16 +261,16 @@ class _ChatScreenState extends State<_ChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    contact,
+                    contact ?? _noTechnician,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall,
+                    style: theme.textTheme.titleSmall,
                   ),
                   Text(
-                    '${widget.request.service} · #${widget.request.id}',
+                    joinFacts([request.service, 'Pesanan #${request.id}']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: theme.textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -248,9 +282,19 @@ class _ChatScreenState extends State<_ChatScreen> {
         top: false,
         child: Column(
           children: [
+            if (contact == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),
+                child: Text(
+                  'Teknisi belum ditugaskan. Pesan Anda tersimpan, dan bisa '
+                  'dibaca teknisinya begitu ia ditugaskan.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
             Expanded(
               child: Container(
-                color: Theme.of(context).scaffoldBackgroundColor,
+                color: theme.scaffoldBackgroundColor,
                 child: _loading
                     ? const Padding(
                         padding: EdgeInsets.all(AppSpacing.x4),
@@ -267,65 +311,52 @@ class _ChatScreenState extends State<_ChatScreen> {
                       )
                     : _loadError != null
                         ? SerfixEmptyState(
-                            title: 'Chat belum tersambung',
+                            title: 'Chat belum bisa dibuka',
                             message: _loadError!,
                             actionLabel: 'Coba lagi',
                             onAction: () => _load(showLoading: true),
                           )
-                        : ListView.builder(
-                            reverse: true,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.x3,
-                              vertical: AppSpacing.x4,
-                            ),
-                            itemCount:
-                                _messages.length + (_messages.isEmpty ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (_messages.isEmpty) {
-                                return Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.x3,
-                                      vertical: AppSpacing.x2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .surface
-                                          .withValues(alpha: 0.92),
-                                      borderRadius: BorderRadius.circular(
-                                        AppSpacing.radiusMd,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      'Percakapan servis ${widget.request.service}',
-                                      textAlign: TextAlign.center,
-                                      style:
-                                          Theme.of(context).textTheme.bodySmall,
-                                    ),
-                                  ),
-                                );
-                              }
-                              final item =
-                                  _messages[_messages.length - index - 1];
-                              final isMine = item.senderId == user?.id;
-                              return _ChatMessageBubble(
-                                message: item.message,
-                                timestamp: item.createdAt,
-                                isMine: isMine,
-                              );
-                            },
-                          ),
+                        : _messages.isEmpty
+                            ? SerfixEmptyState(
+                                title: 'Belum ada pesan',
+                                message: user?.role == 'customer'
+                                    ? 'Tanyakan apa saja tentang servis ini, '
+                                        'atau beri patokan supaya alamat Anda '
+                                        'mudah ditemukan.'
+                                    : 'Tulis pesan pertama untuk pelanggan di '
+                                        'bawah.',
+                              )
+                            : ListView.builder(
+                                reverse: true,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.x3,
+                                  vertical: AppSpacing.x4,
+                                ),
+                                itemCount: _messages.length,
+                                itemBuilder: (context, index) {
+                                  final item =
+                                      _messages[_messages.length - index - 1];
+                                  final isMine = item.senderId == user?.id;
+                                  return _ChatMessageBubble(
+                                    message: item.message,
+                                    sender: isMine
+                                        ? null
+                                        : _otherSender(item, request, contact),
+                                    timestamp: item.createdAt,
+                                    isMine: isMine,
+                                  );
+                                },
+                              ),
               ),
             ),
             Container(
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
+                color: theme.colorScheme.surface,
                 border: Border(
                   top: BorderSide(
-                    color: Theme.of(context).dividerColor.withValues(
-                          alpha: 0.55,
-                        ),
+                    color: theme.dividerColor.withValues(
+                      alpha: 0.55,
+                    ),
                   ),
                 ),
               ),
@@ -344,14 +375,15 @@ class _ChatScreenState extends State<_ChatScreen> {
                       enabled: !_sending,
                       minLines: 1,
                       maxLines: 4,
+                      maxLength: _maxMessageLength,
                       textInputAction: TextInputAction.send,
+                      textCapitalization: TextCapitalization.sentences,
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
                         hintText: 'Tulis pesan',
+                        counterText: '',
                         filled: true,
-                        fillColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
+                        fillColor: theme.colorScheme.surfaceContainerHighest,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.x4,
                           vertical: AppSpacing.x3,
@@ -370,7 +402,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                           borderRadius:
                               BorderRadius.circular(AppSpacing.radiusXl),
                           borderSide: BorderSide(
-                            color: Theme.of(context).colorScheme.primary,
+                            color: theme.colorScheme.primary,
                           ),
                         ),
                       ),
@@ -381,12 +413,11 @@ class _ChatScreenState extends State<_ChatScreen> {
                     height: AppSpacing.tapTarget,
                     width: AppSpacing.tapTarget,
                     child: IconButton.filled(
-                      tooltip: 'Kirim pesan',
+                      tooltip: 'Kirim',
                       onPressed: _sending ? null : _send,
                       style: IconButton.styleFrom(
-                        backgroundColor: Theme.of(context).colorScheme.primary,
-                        foregroundColor:
-                            Theme.of(context).colorScheme.onPrimary,
+                        backgroundColor: theme.colorScheme.primary,
+                        foregroundColor: theme.colorScheme.onPrimary,
                       ),
                       icon: _sending
                           ? SizedBox(
@@ -394,7 +425,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Theme.of(context).colorScheme.onPrimary,
+                                color: theme.colorScheme.onPrimary,
                               ),
                             )
                           : const Icon(Icons.send_rounded, size: 20),
@@ -413,11 +444,15 @@ class _ChatScreenState extends State<_ChatScreen> {
 class _ChatMessageBubble extends StatelessWidget {
   const _ChatMessageBubble({
     required this.message,
+    required this.sender,
     required this.timestamp,
     required this.isMine,
   });
 
   final String message;
+
+  /// Diisi bila pengirimnya bukan lawan bicara yang tertulis di atas layar.
+  final String? sender;
   final DateTime? timestamp;
   final bool isMine;
 
@@ -425,6 +460,7 @@ class _ChatMessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final sender = this.sender;
     // Pesan sendiri: tint warna utama di atas permukaan (bukan hijau ala
     // aplikasi chat lain). Kontras teks diuji: 13:1 terang, 8,9:1 gelap.
     final bubbleColor = isMine
@@ -463,6 +499,8 @@ class _ChatMessageBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (sender != null)
+                Text(sender, style: theme.textTheme.labelMedium),
               Text(message),
               const SizedBox(height: AppSpacing.x1),
               Align(
@@ -483,19 +521,23 @@ class _ChatMessageBubble extends StatelessWidget {
   }
 }
 
-String _chatContactName(User? user, SerfixRequest request) {
+const _noTechnician = 'Belum ada teknisi';
+
+/// Lawan bicara utama; null bila pelanggan memesan tetapi teknisinya belum
+/// ditugaskan.
+String? _chatContactName(User? user, SerfixRequest request) {
   if (user?.role == 'customer') {
-    final technician = request.technicianName?.trim();
-    return technician == null || technician.isEmpty
-        ? 'Teknisi SerFix'
-        : technician;
+    final technician = request.technicianName?.trim() ?? '';
+    return technician.isEmpty ? null : technician;
   }
   return request.customerName.isEmpty ? 'Pelanggan' : request.customerName;
 }
 
+/// Hari ini cukup jamnya; pesan yang lebih lama disertai harinya.
 String _chatTime(DateTime? timestamp) {
   if (timestamp == null) return '';
   final time = timestamp.toLocal();
-  return '${time.hour.toString().padLeft(2, '0')}:'
-      '${time.minute.toString().padLeft(2, '0')}';
+  return DateUtils.isSameDay(time, DateTime.now())
+      ? formatSlotTime(TimeOfDay.fromDateTime(time))
+      : friendlySchedule(time);
 }

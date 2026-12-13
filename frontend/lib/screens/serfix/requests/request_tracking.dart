@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -11,114 +12,124 @@ import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../serfix_helpers.dart';
 
+/// Pelanggan: tahap pesanan, kabar terakhir teknisi, dan posisinya di peta.
 Future<void> showRequestTracking(BuildContext context, SerfixProvider provider,
     SerfixRequest request) async {
   try {
     final tracking = await provider.getTracking(request.id);
     if (!context.mounted) return;
-    final status = orderStatusOf(request, viewer: provider.role);
-    final eta = tracking?.etaMinutes;
-    final heading = tracking?.isHeading ?? false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.x4),
-          child: Builder(builder: (sheetContext) {
-            final latitude = tracking?.latitude;
-            final longitude = tracking?.longitude;
-            final position = latitude != null && longitude != null
-                ? LatLng(latitude, longitude)
-                : null;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Lacak pesanan #${request.id}',
-                        style: Theme.of(sheetContext).textTheme.titleLarge,
-                      ),
-                    ),
-                    if (heading && eta != null && eta > 0)
-                      Semantics(
-                        label: 'Perkiraan tiba $eta menit lagi',
-                        excludeSemantics: true,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.schedule_outlined,
-                              size: AppSpacing.iconSmall,
-                              color: Theme.of(sheetContext).colorScheme.primary,
-                            ),
-                            const SizedBox(width: AppSpacing.x1),
-                            Text(
-                              'Tiba ± $eta menit',
-                              style:
-                                  Theme.of(sheetContext).textTheme.labelLarge,
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.x4),
-                OrderTimeline(status: status),
-                if (tracking != null && tracking.note.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.x3),
-                  Text(
-                    tracking.note,
-                    style: Theme.of(sheetContext).textTheme.bodyMedium,
-                  ),
-                ],
-                if (position != null) ...[
-                  const SizedBox(height: AppSpacing.x4),
-                  SizedBox(
-                    height: AppSpacing.trackingMapHeight,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                      child: FlutterMap(
-                        options: MapOptions(
-                          initialCenter: position,
-                          initialZoom: 15,
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate:
-                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'id.serfix.app',
-                          ),
-                          MarkerLayer(markers: [
-                            Marker(
-                              point: position,
-                              width: AppSpacing.markerSize,
-                              height: AppSpacing.markerSize,
-                              child: const Icon(
-                                Icons.location_pin,
-                                color: AppColors.primary,
-                                size: AppSpacing.iconExtraLarge,
-                              ),
-                            ),
-                          ]),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          }),
-        ),
+      useSafeArea: true,
+      builder: (_) => _TrackingSheet(
+        request: request,
+        tracking: tracking,
+        viewer: provider.role,
       ),
     );
   } catch (error) {
-    if (context.mounted) {
-      showSerfixMessage(context, error.toString(), error: true);
-    }
+    if (context.mounted) showSerfixError(context, error);
+  }
+}
+
+class _TrackingSheet extends StatelessWidget {
+  const _TrackingSheet({
+    required this.request,
+    required this.tracking,
+    required this.viewer,
+  });
+
+  final SerfixRequest request;
+  final RequestTracking? tracking;
+  final SerfixRole viewer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final technician = request.technicianName ?? 'Teknisi';
+    final latitude = tracking?.latitude;
+    final longitude = tracking?.longitude;
+    final position = latitude != null && longitude != null
+        ? LatLng(latitude, longitude)
+        : null;
+    final departed =
+        tracking != null && tracking!.status != 'not_started' ? tracking : null;
+    final updatedAt = departed?.updatedAt;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.x4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Lacak teknisi', style: theme.textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.x4),
+            OrderTimeline(status: orderStatusOf(request, viewer: viewer)),
+            const SizedBox(height: AppSpacing.x3),
+            if (departed != null && departed.note.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.x2),
+                child: Text('Pesan $technician: ${departed.note}',
+                    style: theme.textTheme.bodyMedium),
+              ),
+            if (position == null)
+              Text(
+                departed == null
+                    ? '$technician belum berangkat. Posisinya muncul di sini '
+                        'setelah dibagikan.'
+                    : '$technician belum membagikan posisinya.',
+                style: theme.textTheme.bodyMedium,
+              )
+            else ...[
+              SizedBox(
+                height: AppSpacing.trackingMapHeight,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                  child: FlutterMap(
+                    options: MapOptions(
+                      initialCenter: position,
+                      initialZoom: 15,
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'id.serfix.app',
+                      ),
+                      MarkerLayer(markers: [
+                        Marker(
+                          point: position,
+                          width: AppSpacing.markerSize,
+                          height: AppSpacing.markerSize,
+                          child: const Icon(
+                            Icons.location_pin,
+                            color: AppColors.primary,
+                            size: AppSpacing.iconExtraLarge,
+                          ),
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.x2),
+              Text(
+                // Posisi ini kiriman terakhir, bukan siaran langsung.
+                joinFacts([
+                  updatedAt == null
+                      ? 'Posisi terakhir yang dibagikan'
+                      : 'Posisi terakhir, '
+                          '${friendlySchedule(updatedAt.toLocal())}',
+                  'Peta © OpenStreetMap',
+                ]),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -145,113 +156,145 @@ Future<Position?> _capturePosition() async {
   }
 }
 
+/// Teknisi: mengabari pelanggan bahwa ia berangkat atau sudah sampai.
 Future<void> updateRequestTracking(BuildContext context,
     SerfixProvider provider, SerfixRequest request) async {
-  String status = 'heading';
-  bool includeGps = true;
-  bool submitting = false;
-  final etaController = TextEditingController(text: '30');
-  final noteController = TextEditingController();
-  await showModalBottomSheet<void>(
+  final message = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => StatefulBuilder(
-      builder: (sheetContext, setSheetState) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            18, 18, 18, MediaQuery.viewInsetsOf(sheetContext).bottom + 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Update status perjalanan',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: status,
-              items: const [
-                DropdownMenuItem(
-                    value: 'heading', child: Text('Menuju lokasi')),
-                DropdownMenuItem(value: 'arrived', child: Text('Sudah tiba')),
-                DropdownMenuItem(
-                    value: 'working', child: Text('Sedang bekerja')),
-                DropdownMenuItem(value: 'completed', child: Text('Selesai')),
-              ],
-              onChanged: (value) =>
-                  setSheetState(() => status = value ?? 'heading'),
-            ),
-            const SizedBox(height: 10),
+    useSafeArea: true,
+    builder: (_) => _TrackingForm(provider: provider, request: request),
+  );
+  if (message != null && context.mounted) showSerfixMessage(context, message);
+}
+
+class _TrackingForm extends StatefulWidget {
+  const _TrackingForm({required this.provider, required this.request});
+
+  final SerfixProvider provider;
+  final SerfixRequest request;
+
+  @override
+  State<_TrackingForm> createState() => _TrackingFormState();
+}
+
+class _TrackingFormState extends State<_TrackingForm> {
+  final _eta = TextEditingController();
+  final _note = TextEditingController();
+  late bool _arrived = widget.request.trackingStatus == 'heading';
+  bool _shareLocation = true;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _eta.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(AppSpacing.x4, AppSpacing.x4, AppSpacing.x4,
+          MediaQuery.viewInsetsOf(context).bottom + AppSpacing.x4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Kabari pelanggan', style: theme.textTheme.titleLarge),
+          const SizedBox(height: AppSpacing.x3),
+          Wrap(
+            spacing: AppSpacing.x2,
+            children: [
+              ChoiceChip(
+                label: const Text('Saya berangkat'),
+                selected: !_arrived,
+                onSelected: (_) => setState(() => _arrived = false),
+              ),
+              ChoiceChip(
+                label: const Text('Saya sudah sampai'),
+                selected: _arrived,
+                onSelected: (_) => setState(() => _arrived = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.x4),
+          if (!_arrived) ...[
             TextField(
-              controller: etaController,
+              controller: _eta,
               keyboardType: TextInputType.number,
-              decoration:
-                  const InputDecoration(labelText: 'Estimasi tiba (menit)'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: noteController,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
               decoration: const InputDecoration(
-                  labelText: 'Catatan perjalanan (opsional)'),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: includeGps,
-              onChanged: (value) => setSheetState(() => includeGps = value),
-              title: const Text('Sertakan koordinat GPS saat ini'),
-              subtitle: const Text('Menampilkan posisi Anda di peta pelanggan'),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: submitting
-                    ? null
-                    : () async {
-                        setSheetState(() => submitting = true);
-                        try {
-                          final position =
-                              includeGps ? await _capturePosition() : null;
-                          final customNote = noteController.text.trim();
-                          await provider.updateTracking(
-                            requestId: request.id,
-                            status: status,
-                            latitude: position?.latitude,
-                            longitude: position?.longitude,
-                            etaMinutes: int.tryParse(etaController.text),
-                            note: customNote.isNotEmpty
-                                ? customNote
-                                : (status == 'arrived'
-                                    ? 'Teknisi sudah tiba di lokasi.'
-                                    : 'Teknisi memperbarui status perjalanan.'),
-                          );
-                          if (sheetContext.mounted) {
-                            Navigator.pop(sheetContext);
-                          }
-                          if (context.mounted) {
-                            showSerfixMessage(
-                              context,
-                              position != null
-                                  ? 'Status & lokasi GPS diperbarui.'
-                                  : includeGps
-                                      ? 'Status diperbarui (GPS tidak tersedia).'
-                                      : 'Status lokasi diperbarui.',
-                            );
-                          }
-                        } catch (error) {
-                          if (sheetContext.mounted) {
-                            setSheetState(() => submitting = false);
-                            showSerfixMessage(sheetContext, error.toString(),
-                                error: true);
-                          }
-                        }
-                      },
-                child: Text(submitting ? 'Mengirim...' : 'Simpan status'),
+                labelText: 'Lama perjalanan (opsional)',
+                hintText: 'Contoh: 20',
+                suffixText: 'menit',
               ),
             ),
+            const SizedBox(height: AppSpacing.x4),
           ],
-        ),
+          TextField(
+            controller: _note,
+            maxLength: 500,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: 'Pesan untuk pelanggan (opsional)',
+              hintText: _arrived
+                  ? 'Contoh: saya di depan pagar'
+                  : 'Contoh: mampir beli sparepart dulu',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x2),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _shareLocation,
+            onChanged: (value) => setState(() => _shareLocation = value),
+            title: const Text('Bagikan posisi saya sekarang'),
+            subtitle: const Text('Satu kali kirim, bukan dilacak terus.'),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _sending ? null : _send,
+              child: Text(_sending ? 'Mengirim...' : 'Kirim kabar'),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
-  etaController.dispose();
-  noteController.dispose();
+    );
+  }
+
+  Future<void> _send() async {
+    setState(() => _sending = true);
+    try {
+      final position = _shareLocation ? await _capturePosition() : null;
+      await widget.provider.updateTracking(
+        requestId: widget.request.id,
+        status: _arrived ? 'arrived' : 'heading',
+        latitude: position?.latitude,
+        longitude: position?.longitude,
+        etaMinutes: _arrived ? null : int.tryParse(_eta.text),
+        note: _note.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.pop(
+        context,
+        position != null
+            ? 'Kabar dan posisi Anda terkirim ke pelanggan.'
+            : _shareLocation
+                ? 'Kabar terkirim, tetapi tanpa posisi. Nyalakan GPS dan '
+                    'izinkan SerFix memakai lokasi.'
+                : 'Kabar terkirim ke pelanggan.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      showSerfixError(context, error);
+    }
+  }
 }

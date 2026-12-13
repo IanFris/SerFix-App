@@ -6,10 +6,6 @@ import 'app_spacing.dart';
 import 'app_typography.dart';
 
 abstract final class AppTheme {
-  static const Color primaryTeal = AppColors.primary;
-  static const Color primaryDarkTeal = AppColors.secondary;
-  static const Color accentIndigo = AppColors.accent;
-
   /// Gaya status bar & navigation bar yang kontras dengan tema:
   /// ikon gelap untuk tema terang, ikon terang untuk tema gelap.
   static SystemUiOverlayStyle overlayStyle(Brightness brightness) =>
@@ -17,13 +13,6 @@ abstract final class AppTheme {
               ? SystemUiOverlayStyle.dark
               : SystemUiOverlayStyle.light)
           .copyWith(statusBarColor: Colors.transparent);
-  static const Color accentAmber = AppColors.warning;
-  static const Color alertRed = AppColors.error;
-  static const Color successGreen = AppColors.success;
-  static const Color ink = AppColors.neutral900;
-  static const Color mutedInk = AppColors.neutral600;
-  static const Color lightCanvas = AppColors.neutral50;
-  static const Color lightBorder = AppColors.neutral200;
 
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
 
@@ -81,9 +70,14 @@ abstract final class AppTheme {
       dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isLight ? AppColors.neutral900 : AppColors.neutral100,
-        contentTextStyle: TextStyle(
-          color: isLight ? Colors.white : AppColors.neutral900,
+        // Latar gelap di kedua mode: teks terang tetap terbaca saat layar
+        // mengganti latarnya dengan AppColors.error.
+        backgroundColor: isLight ? AppColors.neutral900 : AppColors.neutral800,
+        actionTextColor: AppColors.accent,
+        // Turunan textTheme: SnackBar tidak menggabungkan gaya bawaan, jadi
+        // TextStyle polos akan jatuh ke font sistem.
+        contentTextStyle: AppTypography.textTheme(brightness).bodyMedium?.copyWith(
+          color: isLight ? Colors.white : AppColors.darkInk,
           fontWeight: FontWeight.w600,
         ),
         shape: RoundedRectangleBorder(
@@ -101,12 +95,12 @@ abstract final class AppTheme {
         border: _inputBorder(border),
         enabledBorder: _inputBorder(border),
         focusedBorder: _inputBorder(primary, width: 1.6),
-        errorBorder: _inputBorder(AppColors.error),
-        focusedErrorBorder: _inputBorder(AppColors.error, width: 1.6),
+        errorBorder: _inputBorder(scheme.error),
+        focusedErrorBorder: _inputBorder(scheme.error, width: 1.6),
         hintStyle: TextStyle(color: muted, fontSize: 14),
         labelStyle: TextStyle(color: muted, fontSize: 14),
-        errorStyle: const TextStyle(
-          color: AppColors.error,
+        errorStyle: TextStyle(
+          color: scheme.error,
           fontWeight: FontWeight.w600,
         ),
       ),

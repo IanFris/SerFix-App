@@ -9,8 +9,11 @@ import '../../../models/json_utils.dart';
 import '../../../providers/serfix_provider.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/serfix_common.dart';
 
+/// Perangkat pelanggan di halaman Akun: data perangkat, jadwal servis
+/// berikutnya, riwayat, dan jalan pintas untuk memesan servis lagi.
 class AssetList extends StatelessWidget {
   const AssetList({super.key, required this.assets, required this.categories});
 
@@ -20,174 +23,65 @@ class AssetList extends StatelessWidget {
   Future<void> _saveAsset(BuildContext context,
       {CustomerAsset? existing}) async {
     final provider = context.read<SerfixProvider>();
-    final assetId = existing?.id;
-    final name = TextEditingController(text: existing?.name ?? '');
-    final brand = TextEditingController(text: existing?.brand ?? '');
-    final model = TextEditingController(text: existing?.model ?? '');
-    final serial = TextEditingController(text: existing?.serialNumber ?? '');
-    final nextServiceAt = existing?.nextServiceAt;
-    final nextService = TextEditingController(
-        text: nextServiceAt == null ? '' : toServerDate(nextServiceAt));
-    int? categoryId = existing?.categoryId;
-    final result = await showDialog<bool>(
+    final form = await showDialog<_AssetForm>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text(existing == null
-              ? 'Tambah aset/ perangkat'
-              : 'Ubah aset/ perangkat'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nama aset')),
-                TextField(
-                    controller: brand,
-                    decoration: const InputDecoration(labelText: 'Merek')),
-                TextField(
-                    controller: model,
-                    decoration: const InputDecoration(labelText: 'Model')),
-                TextField(
-                    controller: serial,
-                    decoration: const InputDecoration(labelText: 'Nomor seri')),
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: categoryId,
-                  decoration:
-                      const InputDecoration(labelText: 'Kategori layanan'),
-                  items: categories
-                      .map((category) => DropdownMenuItem(
-                          value: category.id, child: Text(category.name)))
-                      .toList(),
-                  onChanged: (value) => setState(() => categoryId = value),
-                ),
-                TextField(
-                  controller: nextService,
-                  readOnly: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Jadwal servis berikutnya (opsional)',
-                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-                  ),
-                  onTap: () async {
-                    final now = DateTime.now();
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: DateTime.tryParse(nextService.text) ?? now,
-                      firstDate: now.subtract(const Duration(days: 30)),
-                      lastDate: now.add(const Duration(days: 730)),
-                    );
-                    if (picked != null) {
-                      nextService.text =
-                          '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Batal')),
-            FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Simpan')),
-          ],
-        ),
-      ),
+      builder: (_) =>
+          _AssetFormDialog(existing: existing, categories: categories),
     );
-    if (result == true && context.mounted) {
-      await runWithFeedback(
-          context,
-          () => provider.saveAsset(
-                assetId: assetId,
-                name: name.text.trim(),
-                categoryId: categoryId,
-                brand: brand.text.trim(),
-                model: model.text.trim(),
-                serialNumber: serial.text.trim(),
-                nextServiceAt: nextService.text.trim(),
-              ));
-    }
-    name.dispose();
-    brand.dispose();
-    model.dispose();
-    serial.dispose();
-    nextService.dispose();
+    if (form == null || !context.mounted) return;
+    final nextServiceAt = form.nextServiceAt;
+    await runWithFeedback(
+      context,
+      () => provider.saveAsset(
+        assetId: existing?.id,
+        name: form.name,
+        categoryId: form.categoryId,
+        brand: form.brand,
+        model: form.model,
+        serialNumber: form.serialNumber,
+        nextServiceAt: nextServiceAt == null ? '' : toServerDate(nextServiceAt),
+        // Server mengganti seluruh isi, jadi catatan lama ikut dikirim.
+        notes: existing?.notes ?? '',
+      ),
+      success: existing == null
+          ? '${form.name} ditambahkan.'
+          : 'Perubahan ${form.name} tersimpan.',
+    );
   }
 
-  Future<void> _showAssetHistory(
-      BuildContext context, CustomerAsset asset) async {
-    final assetId = asset.id;
-    if (assetId < 1) return;
+  Future<void> _deleteAsset(BuildContext context, CustomerAsset asset) async {
     final provider = context.read<SerfixProvider>();
-    await showModalBottomSheet<void>(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Hapus ${asset.name}?',
+      message: 'Riwayat servis perangkat ini ikut terhapus. Pesanan dan '
+          'garansinya tetap ada.',
+      confirmLabel: 'Hapus perangkat',
+    );
+    if (!confirmed || !context.mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.deleteAsset(asset.id),
+      success: '${asset.name} dihapus.',
+    );
+  }
+
+  Future<void> _showHistory(BuildContext context, CustomerAsset asset) {
+    final provider = context.read<SerfixProvider>();
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.x4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Riwayat servis · ${asset.name}',
-                  style: Theme.of(sheetContext).textTheme.titleMedium),
-              const SizedBox(height: AppSpacing.x3),
-              FutureBuilder<List<AssetServiceRecord>>(
-                future: provider.getAssetHistory(assetId),
-                builder: (_, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  final rows = snapshot.data ?? [];
-                  if (rows.isEmpty) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child:
-                          Text('Belum ada riwayat servis untuk perangkat ini.'),
-                    );
-                  }
-                  return ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 340),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: rows
-                          .map((item) => ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading:
-                                    const Icon(Icons.build_circle_outlined),
-                                title: Text(item.description),
-                                subtitle: Text(item.performedAt == null
-                                    ? item.rawPerformedAt
-                                    : formatDate(item.performedAt!)),
-                                trailing: Text(formatRupiah(item.cost)),
-                              ))
-                          .toList(),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
+      useSafeArea: true,
+      builder: (_) => _AssetHistorySheet(
+        name: asset.name,
+        load: () => provider.getAssetHistory(asset.id),
       ),
     );
-  }
-
-  bool _isServiceDueSoon(DateTime? date) {
-    if (date == null) return false;
-    return date.difference(DateTime.now()).inDays <= 7;
   }
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.read<SerfixProvider>();
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -196,110 +90,384 @@ class AssetList extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Expanded(child: SectionHeading(title: 'Perangkat saya')),
-                IconButton(
-                  tooltip: 'Tambah aset',
-                  onPressed: () => _saveAsset(context),
-                  icon: const Icon(Icons.add),
-                ),
+                const Expanded(child: SectionHeading(title: 'Perangkat Anda')),
+                if (assets.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Tambah perangkat',
+                    onPressed: () => _saveAsset(context),
+                    icon: const Icon(Icons.add),
+                  ),
               ],
             ),
-            if (assets.isEmpty)
-              const Text('Belum ada perangkat yang didaftarkan.')
-            else
-              ...assets.map((asset) {
-                final id = asset.id;
-                final dueSoon = _isServiceDueSoon(asset.nextServiceAt);
-                final label = asset.label;
-                final nextServiceAt = asset.nextServiceAt;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.devices_outlined),
-                      title: Row(
-                        children: [
-                          Expanded(child: Text(asset.name)),
-                          if (dueSoon)
-                            const Chip(
-                              label: Text('Perlu servis'),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                        ],
-                      ),
-                      subtitle: Text('${asset.brand} ${asset.model} · '
-                          'SN: ${asset.serialNumber.isNotEmpty ? asset.serialNumber : '-'} · '
-                          'Jadwal: ${nextServiceAt == null ? 'belum diatur' : formatDate(nextServiceAt)}'),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (value) {
-                          if (value == 'qr') {
-                            unawaited(showDialog<void>(
-                              context: context,
-                              builder: (_) => AlertDialog(
-                                title: Text(asset.name.isEmpty
-                                    ? 'QR aset'
-                                    : asset.name),
-                                content: SizedBox(
-                                  width: 220,
-                                  height: 220,
-                                  child: QrImageView(
-                                    data:
-                                        'SERFIX-ASSET-${asset.id}-${asset.serialNumber}',
-                                    size: 220,
-                                  ),
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('Tutup'),
-                                  ),
-                                ],
-                              ),
-                            ));
-                          } else if (value == 'edit') {
-                            unawaited(_saveAsset(context, existing: asset));
-                          } else if (value == 'delete' && id > 0) {
-                            unawaited(runWithFeedback(
-                                context, () => provider.deleteAsset(id)));
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'qr', child: Text('QR aset')),
-                          PopupMenuItem(
-                              value: 'edit', child: Text('Ubah aset')),
-                          PopupMenuItem(
-                              value: 'delete', child: Text('Hapus aset')),
-                        ],
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () => showRequestForm(
-                            context,
-                            initialCategoryId: asset.categoryId,
-                            initialDeviceName: label,
-                            initialAssetId: id > 0 ? id : null,
-                          ),
-                          icon: const Icon(Icons.handyman_outlined, size: 16),
-                          label: const Text('Pesan servis'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => _showAssetHistory(context, asset),
-                          icon: const Icon(Icons.history, size: 16),
-                          label: const Text('Riwayat servis'),
-                        ),
-                      ],
-                    ),
-                    const Divider(),
-                  ],
-                );
-              }),
+            if (assets.isEmpty) ...[
+              const SizedBox(height: AppSpacing.x1),
+              Text(
+                'Simpan AC, kulkas, atau mesin cuci Anda di sini supaya '
+                'riwayat servisnya tercatat dan memesan lagi lebih cepat.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: AppSpacing.x3),
+              OutlinedButton(
+                onPressed: () => _saveAsset(context),
+                child: const Text('Tambah perangkat'),
+              ),
+            ] else
+              for (var i = 0; i < assets.length; i++) ...[
+                if (i > 0) const Divider(),
+                _tile(context, assets[i]),
+              ],
           ],
         ),
       ),
     );
   }
+
+  Widget _tile(BuildContext context, CustomerAsset asset) {
+    final saved = asset.id > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(categoryIcon(asset.categoryName ?? asset.name)),
+          title: Text(asset.name),
+          subtitle: Text(joinFacts([
+            '${asset.brand} ${asset.model}',
+            if (asset.serialNumber.isNotEmpty)
+              'Nomor seri ${asset.serialNumber}',
+            _nextService(asset.nextServiceAt),
+          ])),
+          trailing: PopupMenuButton<String>(
+            tooltip: 'Pilihan untuk ${asset.name}',
+            onSelected: (value) => switch (value) {
+              'qr' => unawaited(_showQr(context, asset)),
+              'edit' => unawaited(_saveAsset(context, existing: asset)),
+              _ => unawaited(_deleteAsset(context, asset)),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Ubah')),
+              const PopupMenuItem(value: 'qr', child: Text('Lihat kode QR')),
+              if (saved)
+                const PopupMenuItem(value: 'delete', child: Text('Hapus')),
+            ],
+          ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton(
+              onPressed: () => showRequestForm(
+                context,
+                initialCategoryId: asset.categoryId,
+                initialDeviceName: asset.label,
+                initialAssetId: saved ? asset.id : null,
+              ),
+              child: const Text('Pesan servis'),
+            ),
+            if (saved)
+              TextButton(
+                onPressed: () => _showHistory(context, asset),
+                child: const Text('Riwayat servis'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static String? _nextService(DateTime? date) {
+    if (date == null) return null;
+    return date.isAfter(DateUtils.dateOnly(DateTime.now()))
+        ? 'Servis berikutnya ${formatDate(date)}'
+        : 'Sudah waktunya servis';
+  }
+
+  Future<void> _showQr(BuildContext context, CustomerAsset asset) =>
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: Text(asset.name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.x3),
+                decoration: BoxDecoration(
+                  // Latar putih supaya QR tetap terbaca di mode gelap.
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
+                ),
+                child: QrImageView(
+                  data: 'SERFIX-ASSET-${asset.id}-${asset.serialNumber}',
+                  size: 200,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.x3),
+              const Text('Kode ini berisi ID perangkat di SerFix dan nomor '
+                  'serinya.'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Tutup'),
+            ),
+          ],
+        ),
+      );
+}
+
+typedef _AssetForm = ({
+  String name,
+  int? categoryId,
+  String brand,
+  String model,
+  String serialNumber,
+  DateTime? nextServiceAt,
+});
+
+class _AssetFormDialog extends StatefulWidget {
+  const _AssetFormDialog({required this.existing, required this.categories});
+
+  final CustomerAsset? existing;
+  final List<ServiceCategory> categories;
+
+  @override
+  State<_AssetFormDialog> createState() => _AssetFormDialogState();
+}
+
+class _AssetFormDialogState extends State<_AssetFormDialog> {
+  late final _name = TextEditingController(text: widget.existing?.name);
+  late final _brand = TextEditingController(text: widget.existing?.brand);
+  late final _model = TextEditingController(text: widget.existing?.model);
+  late final _serial =
+      TextEditingController(text: widget.existing?.serialNumber);
+  late final _nextService = TextEditingController(text: _dateText);
+  late int? _categoryId = widget.existing?.categoryId;
+  late DateTime? _nextServiceAt = widget.existing?.nextServiceAt;
+
+  String get _dateText {
+    final date = _nextServiceAt;
+    return date == null ? '' : formatDate(date);
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [_name, _brand, _model, _serial, _nextService]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _setNextService(DateTime? date) => setState(() {
+        _nextServiceAt = date;
+        _nextService.text = _dateText;
+      });
+
+  Future<void> _pickNextService() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final last = today.add(const Duration(days: 730));
+    final current = _nextServiceAt;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate:
+          current == null || current.isBefore(today) || current.isAfter(last)
+              ? today
+              : current,
+      firstDate: today,
+      lastDate: last,
+    );
+    if (picked != null && mounted) _setNextService(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Layanan yang sudah dinonaktifkan admin tidak ada di daftar ini.
+    final known = widget.categories.any((item) => item.id == _categoryId);
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.existing == null
+          ? 'Tambah perangkat'
+          : 'Ubah ${widget.existing!.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            maxLength: 160,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Nama perangkat',
+              hintText: 'Contoh: AC kamar depan',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          DropdownButtonFormField<int>(
+            isExpanded: true,
+            initialValue: known ? _categoryId : null,
+            decoration:
+                const InputDecoration(labelText: 'Layanan yang biasa dipesan'),
+            items: [
+              for (final category in widget.categories)
+                DropdownMenuItem(
+                    value: category.id, child: Text(category.name)),
+            ],
+            onChanged: (value) => setState(() => _categoryId = value),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          TextField(
+            controller: _brand,
+            maxLength: 120,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Merek (opsional)',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          TextField(
+            controller: _model,
+            maxLength: 120,
+            decoration: const InputDecoration(
+              labelText: 'Tipe (opsional)',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          TextField(
+            controller: _serial,
+            maxLength: 160,
+            decoration: const InputDecoration(
+              labelText: 'Nomor seri (opsional)',
+              counterText: '',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.x3),
+          TextField(
+            controller: _nextService,
+            readOnly: true,
+            onTap: _pickNextService,
+            decoration: InputDecoration(
+              labelText: 'Servis berikutnya (opsional)',
+              helperText: 'Kalau kosong, terisi sendiri 3 bulan setelah '
+                  'servis perangkat ini selesai.',
+              helperMaxLines: 3,
+              suffixIcon: _nextServiceAt == null
+                  ? const Icon(Icons.calendar_today_outlined, size: 18)
+                  : IconButton(
+                      tooltip: 'Kosongkan tanggal',
+                      onPressed: () => _setNextService(null),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Kembali'),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _name,
+          builder: (context, value, _) => FilledButton(
+            onPressed: value.text.trim().isEmpty
+                ? null
+                : () => Navigator.pop<_AssetForm>(context, (
+                      name: _name.text.trim(),
+                      categoryId: _categoryId,
+                      brand: _brand.text.trim(),
+                      model: _model.text.trim(),
+                      serialNumber: _serial.text.trim(),
+                      nextServiceAt: _nextServiceAt,
+                    )),
+            child: const Text('Simpan'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AssetHistorySheet extends StatefulWidget {
+  const _AssetHistorySheet({required this.name, required this.load});
+
+  final String name;
+  final Future<List<AssetServiceRecord>> Function() load;
+
+  @override
+  State<_AssetHistorySheet> createState() => _AssetHistorySheetState();
+}
+
+class _AssetHistorySheetState extends State<_AssetHistorySheet> {
+  late Future<List<AssetServiceRecord>> _history = widget.load();
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.x4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Riwayat servis ${widget.name}',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: AppSpacing.x3),
+              Flexible(
+                child: FutureBuilder<List<AssetServiceRecord>>(
+                  future: _history,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    final error = snapshot.error;
+                    if (error != null) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(friendlyError(error)),
+                          const SizedBox(height: AppSpacing.x2),
+                          OutlinedButton(
+                            onPressed: () =>
+                                setState(() => _history = widget.load()),
+                            child: const Text('Coba lagi'),
+                          ),
+                        ],
+                      );
+                    }
+                    final records = snapshot.data ?? const [];
+                    if (records.isEmpty) {
+                      return const Text(
+                        'Belum ada servis yang tercatat. Pesan servis dari '
+                        'perangkat ini, dan hasilnya masuk ke sini setelah '
+                        'selesai.',
+                      );
+                    }
+                    return ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final item in records)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(item.description),
+                            subtitle: Text(item.performedAt == null
+                                ? item.rawPerformedAt
+                                : formatDate(item.performedAt!)),
+                            trailing: Text(formatRupiah(item.cost)),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 }

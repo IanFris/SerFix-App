@@ -13,7 +13,7 @@ import 'chat/message_list.dart';
 import 'help/help_page.dart';
 import 'home/dashboard.dart';
 import 'main_tab.dart';
-import 'requests/request_form_sheet.dart';
+import 'requests/request_actions.dart';
 import 'requests/request_list.dart';
 import 'serfix_helpers.dart';
 import 'sub_pages.dart';
@@ -29,22 +29,17 @@ List<MainTab> _tabsFor(SerfixRole role) => role == SerfixRole.customer
         MainTab.account,
       ];
 
-SerfixBottomNavItem _navItem(MainTab tab, SerfixRole role) => switch (tab) {
+SerfixBottomNavItem _navItem(MainTab tab) => switch (tab) {
       MainTab.home => const SerfixBottomNavItem(
           label: 'Beranda',
           icon: Icons.home_outlined,
           selectedIcon: Icons.home),
-      MainTab.orders => role == SerfixRole.customer
-          ? const SerfixBottomNavItem(
-              label: 'Pesanan',
-              icon: Icons.receipt_long_outlined,
-              selectedIcon: Icons.receipt_long)
-          : const SerfixBottomNavItem(
-              label: 'Layanan',
-              icon: Icons.handyman_outlined,
-              selectedIcon: Icons.handyman),
+      MainTab.orders => const SerfixBottomNavItem(
+          label: 'Pesanan',
+          icon: Icons.receipt_long_outlined,
+          selectedIcon: Icons.receipt_long),
       MainTab.messages => const SerfixBottomNavItem(
-          label: 'Pesan',
+          label: 'Chat',
           icon: Icons.chat_bubble_outline,
           selectedIcon: Icons.chat_bubble),
       MainTab.warranty => const SerfixBottomNavItem(
@@ -182,7 +177,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
     return Scaffold(
       appBar: SerfixAppBar(
         title: 'SerFix',
-        subtitle: _navItem(tab, role).label,
+        subtitle: _navItem(tab).label,
         leading: const SerfixBrandMark(),
         actions: [
           if (!auth.isGuest)
@@ -248,29 +243,39 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       ),
       body: Column(
         children: [
-          if (auth.isGuest)
+          // Beranda tamu sudah berisi ajakan masuk, jadi cukup di tab lain.
+          if (auth.isGuest && tab != MainTab.home)
             MaterialBanner(
               content: const Text(
-                'Mode tamu: masuk atau daftar untuk mengajukan servis dan '
-                'mengakses fitur akun.',
+                'Anda masuk sebagai tamu. Masuk atau daftar dulu untuk '
+                'memesan servis.',
               ),
               leading: const Icon(Icons.person_outline),
               actions: [
                 TextButton(
                   onPressed: auth.logout,
-                  child: const Text('Masuk / Daftar'),
+                  child: const Text('Masuk atau daftar'),
                 ),
               ],
             )
-          else if (provider.errorMessage != null)
+          else if (!auth.isGuest && provider.errorMessage != null)
             MaterialBanner(
               content: Text(provider.errorMessage!),
-              leading: const Icon(Icons.cloud_off_outlined),
+              leading: Icon(provider.sessionExpired
+                  ? Icons.lock_outline
+                  : Icons.cloud_off_outlined),
               actions: [
-                TextButton(
-                  onPressed: provider.isLoading ? null : provider.refresh,
-                  child: const Text('Coba lagi'),
-                ),
+                // Sesi habis tidak bisa diperbaiki dengan mencoba lagi.
+                if (provider.sessionExpired)
+                  TextButton(
+                    onPressed: auth.logout,
+                    child: const Text('Masuk lagi'),
+                  )
+                else
+                  TextButton(
+                    onPressed: provider.isLoading ? null : provider.refresh,
+                    child: const Text('Coba lagi'),
+                  ),
               ],
             ),
           if (provider.isLoading)
@@ -301,27 +306,19 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       floatingActionButton:
           !auth.isGuest && role == SerfixRole.customer && tab == MainTab.orders
               ? FloatingActionButton.extended(
-                  onPressed: () => _openRequestForm(context),
+                  onPressed: () => showRequestForm(context),
                   icon: const Icon(Icons.add_rounded),
-                  label: const Text('Pesan layanan'),
+                  label: const Text('Pesan servis'),
                 )
               : null,
       bottomNavigationBar: SerfixBottomNavigation(
         selectedIndex: tabIndex,
         onSelected: (index) => setState(() => _tab = tabs[index]),
-        items: [for (final item in tabs) _navItem(item, role)],
+        items: [for (final item in tabs) _navItem(item)],
       ),
     );
   }
 
-  Future<void> _openRequestForm(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const RequestFormSheet(),
-    );
-  }
 
   Future<void> _openNotifications(BuildContext context) async {
     bool unreadOnly = false;
@@ -368,9 +365,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                     await provider.readNotifications();
                                   } catch (error) {
                                     if (sheetContext.mounted) {
-                                      showSerfixMessage(
-                                          sheetContext, error.toString(),
-                                          error: true);
+                                      showSerfixError(sheetContext, error);
                                     }
                                   }
                                 },
@@ -399,9 +394,13 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                     Expanded(
                       child: items.isEmpty
                           ? Center(
-                              child: Text(unreadOnly
-                                  ? 'Tidak ada notifikasi yang belum dibaca.'
-                                  : 'Belum ada notifikasi.'))
+                              child: Text(
+                              unreadOnly
+                                  ? 'Semua notifikasi sudah dibaca.'
+                                  : 'Belum ada notifikasi. Kabar tentang '
+                                      'pesanan akan muncul di sini.',
+                              textAlign: TextAlign.center,
+                            ))
                           : ListView.separated(
                               controller: scrollController,
                               itemCount: items.length,
@@ -416,7 +415,9 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                     _notificationIcon(item.type),
                                     color: unread
                                         ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                                        : Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
                                   ),
                                   title: Text(
                                     item.title,
@@ -447,7 +448,9 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                                             width: 10,
                                             height: 10,
                                             decoration: BoxDecoration(
-                                              color: Theme.of(context).colorScheme.primary,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .primary,
                                               shape: BoxShape.circle,
                                             ),
                                           ),
@@ -517,7 +520,5 @@ String _relativeTime(DateTime? time) {
   if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
   if (diff.inHours < 24) return '${diff.inHours} jam lalu';
   if (diff.inDays < 7) return '${diff.inDays} hari lalu';
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(time.day)}/${two(time.month)}/${time.year} '
-      '${two(time.hour)}:${two(time.minute)}';
+  return formatDateTime(time);
 }

@@ -13,37 +13,37 @@ $nameInput = $input['name'] ?? '';
 $emailInput = $input['email'] ?? '';
 $passwordInput = $input['password'] ?? '';
 if (!is_string($nameInput) || !is_string($emailInput) || !is_string($passwordInput)) {
-    sendResponse("error", "Nama, email, dan password harus berupa teks.", null, 400);
+    sendResponse("error", "Isi nama, email, dan password dulu.", null, 400);
 }
 $name = trim($nameInput);
 $email = trim($emailInput);
 $password = trim($passwordInput);
 
 if (empty($name) || empty($email) || empty($password)) {
-    sendResponse("error", "Nama, email, dan password wajib diisi.", null, 400);
+    sendResponse("error", "Isi nama, email, dan password dulu.", null, 400);
 }
 
 if (mb_strlen($name, 'UTF-8') > 100 || mb_strlen($email, 'UTF-8') > 150) {
-    sendResponse("error", "Nama atau email melebihi batas panjang yang diizinkan.", null, 400);
+    sendResponse("error", "Nama maksimal 100 karakter dan email maksimal 150 karakter.", null, 400);
 }
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    sendResponse("error", "Format email tidak valid.", null, 400);
+    sendResponse("error", "Tulis email lengkap, misalnya nama@email.com.", null, 400);
 }
 
 if (strlen($password) < 6 || strlen($password) > 72) {
-    sendResponse("error", "Password harus berjumlah 6 hingga 72 byte.", null, 400);
+    sendResponse("error", "Password harus 6 sampai 72 karakter.", null, 400);
 }
 
 $db = (new Database())->getConnection();
 enforceRateLimit($db, 'register:' . clientIp(), 5, 3600,
-    'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti.');
+    'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi satu jam lagi.');
 
 try {
     $checkStmt = $db->prepare("SELECT id FROM users WHERE email = :email LIMIT 1");
     $checkStmt->execute([':email' => $email]);
     if ($checkStmt->fetch()) {
-        sendResponse("error", "Email sudah terdaftar. Silakan login atau gunakan email lain.", null, 409);
+        sendResponse("error", "Email ini sudah terdaftar. Silakan masuk, atau pakai email lain.", null, 409);
     }
 
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
@@ -75,9 +75,9 @@ try {
         $db->rollBack();
     }
     if ($e->getCode() === '23000') {
-        sendResponse("error", "Email sudah terdaftar. Silakan login atau gunakan email lain.", null, 409);
+        sendResponse("error", "Email ini sudah terdaftar. Silakan masuk, atau pakai email lain.", null, 409);
     }
     error_log($e->getMessage());
-    sendResponse("error", "Gagal melakukan registrasi.", null, 500);
+    sendResponse("error", "Akun Anda belum tersimpan. Coba daftar lagi beberapa menit lagi.", null, 500);
 }
 ?>

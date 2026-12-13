@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
+import '../status_labels.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/serfix_common.dart';
 import 'admin_actions.dart';
 
@@ -13,30 +17,41 @@ class TechnicianReportList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeading(title: 'Performa teknisi'),
+            const SectionHeading(title: 'Hasil kerja teknisi'),
+            const SizedBox(height: AppSpacing.x1),
             if (report.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('Belum ada data performa teknisi.'),
-              )
-            else
-              ...report.map((item) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.engineering_outlined),
-                    title: Text(item.name),
-                    subtitle: Text('${item.completedJobs} servis · '
-                        'Rating ${item.averageRating.toStringAsFixed(1)}'),
-                    trailing: Text(
-                      formatRupiah(item.revenue),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  )),
+              const Text('Belum ada teknisi.')
+            else ...[
+              Text(
+                'Rupiahnya adalah total biaya servis yang mereka selesaikan.',
+                style: theme.textTheme.bodySmall,
+              ),
+              for (final item in report)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.engineering_outlined),
+                  title: Text(item.name),
+                  subtitle: Text(item.completedJobs == 0
+                      ? 'Belum ada servis selesai'
+                      : joinFacts([
+                          '${item.completedJobs} servis selesai',
+                          item.averageRating > 0
+                              ? 'bintang ${formatRating(item.averageRating)}'
+                              : 'belum ada ulasan',
+                        ])),
+                  trailing: Text(
+                    formatRupiah(item.revenue),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
           ],
         ),
       ),
@@ -51,9 +66,34 @@ class PaymentList extends StatelessWidget {
   final List<Payment> payments;
   final bool canVerify;
 
+  Future<void> _accept(BuildContext context, Payment payment) =>
+      runWithFeedback(
+        context,
+        () => context.read<SerfixProvider>().verifyPayment(payment.id, 'paid'),
+        success: 'Pembayaran ${payment.customerName} ditandai lunas.',
+      );
+
+  Future<void> _reject(BuildContext context, Payment payment) async {
+    final provider = context.read<SerfixProvider>();
+    final confirmed = await confirmAction(
+      context,
+      title: 'Uangnya tidak masuk?',
+      message: 'Pembayaran ${payment.customerName} sebesar '
+          '${formatRupiah(payment.amount)} ditolak. Pelanggan dikabari dan '
+          'bisa membayar lagi.',
+      confirmLabel: 'Tolak pembayaran',
+    );
+    if (!confirmed || !context.mounted) return;
+    await runWithFeedback(
+      context,
+      () => provider.verifyPayment(payment.id, 'rejected'),
+      success: 'Pembayaran ditolak. ${payment.customerName} sudah dikabari.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final provider = context.read<SerfixProvider>();
+    final theme = Theme.of(context);
     final pending = payments.where((payment) => payment.isPending).toList();
     return Card(
       child: Padding(
@@ -61,35 +101,44 @@ class PaymentList extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeading(title: 'Verifikasi pembayaran'),
+            const SectionHeading(title: 'Pembayaran yang perlu dicek'),
+            const SizedBox(height: AppSpacing.x1),
             if (pending.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 10),
-                child: Text('Tidak ada pembayaran yang menunggu verifikasi.'),
-              )
-            else
-              ...pending.map((payment) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                        '${payment.customerName} · ${formatRupiah(payment.amount)}'),
-                    subtitle: Text(
-                        '${payment.method} · ${payment.reference ?? 'Tanpa referensi'}'),
-                    trailing: canVerify
-                        ? IconButton(
-                            tooltip: 'Tandai sudah diverifikasi',
-                            onPressed: () => runWithFeedback(
-                              context,
-                              () => provider.verifyPayment(payment.id, 'paid'),
-                            ),
-                            icon: const Icon(Icons.check_circle_outline),
-                          )
-                        : null,
-                  )),
-            if (pending.isNotEmpty)
+              const Text('Tidak ada. Semua pembayaran sudah dicek.')
+            else ...[
               Text(
-                'Pastikan dana benar-benar diterima sebelum menandai pembayaran lunas.',
-                style: Theme.of(context).textTheme.bodySmall,
+                'Tandai lunas hanya kalau uangnya benar-benar sudah masuk.',
+                style: theme.textTheme.bodySmall,
               ),
+              for (final payment in pending) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${payment.customerName}, '
+                      '${formatRupiah(payment.amount)}'),
+                  subtitle: Text(joinFacts([
+                    paymentMethodLabel(payment.method),
+                    if (payment.requestId != null)
+                      'Pesanan #${payment.requestId}',
+                    if (payment.reference?.isNotEmpty == true)
+                      'Ref. ${payment.reference}',
+                  ])),
+                ),
+                if (canVerify)
+                  Wrap(
+                    spacing: AppSpacing.x2,
+                    children: [
+                      FilledButton(
+                        onPressed: () => _accept(context, payment),
+                        child: const Text('Tandai lunas'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _reject(context, payment),
+                        child: const Text('Tolak'),
+                      ),
+                    ],
+                  ),
+              ],
+            ],
           ],
         ),
       ),
@@ -105,6 +154,7 @@ class InventoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -114,50 +164,58 @@ class InventoryList extends StatelessWidget {
             Row(
               children: [
                 const Expanded(child: SectionHeading(title: 'Stok sparepart')),
-                if (canEdit)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Riwayat dan transaksi stok',
-                        onPressed: () => openStockTransactions(context),
-                        icon: const Icon(Icons.receipt_long_outlined),
-                      ),
-                      IconButton(
-                        tooltip: 'Tambah sparepart',
-                        onPressed: () => showPartEditor(context),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
+                if (canEdit) ...[
+                  IconButton(
+                    tooltip: 'Catatan keluar masuk stok',
+                    onPressed: () => openStockTransactions(context),
+                    icon: const Icon(Icons.receipt_long_outlined),
                   ),
+                  IconButton(
+                    tooltip: 'Tambah sparepart',
+                    onPressed: () => showPartEditor(context),
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
               ],
             ),
             if (parts.isEmpty)
-              const Text('Belum ada data sparepart.')
+              Text(canEdit
+                  ? 'Belum ada sparepart. Tambahkan lewat tombol + di atas '
+                      'supaya teknisi bisa mencatat pemakaiannya.'
+                  : 'Belum ada sparepart. Admin yang menambahkannya.')
             else
-              ...parts.map((part) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.build_outlined),
-                    title: Text(part.name),
-                    subtitle:
-                        Text('${part.sku} · ${formatRupiah(part.unitPrice)}'),
-                    trailing: Text(
-                      '${part.stock} unit',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: part.stock <= part.minimumStock
-                            ? Colors.deepOrange
-                            : null,
-                      ),
+              for (final part in parts)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.build_outlined),
+                  title: Text(part.name),
+                  subtitle:
+                      Text(joinFacts([part.sku, formatRupiah(part.unitPrice)])),
+                  trailing: Text(
+                    _stockText(part),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: part.stock <= part.minimumStock
+                          ? AppColors.warningOn(theme.brightness)
+                          : null,
                     ),
-                    onTap: canEdit
-                        ? () => showPartEditor(context, part: part)
-                        : null,
-                  )),
+                  ),
+                  onTap: canEdit
+                      ? () => showPartEditor(context, part: part)
+                      : null,
+                ),
           ],
         ),
       ),
     );
+  }
+
+  /// Stok menipis dibedakan lewat kata juga, tidak hanya warna.
+  static String _stockText(SerfixPart part) {
+    if (part.stock <= 0) return 'Habis';
+    return part.stock <= part.minimumStock
+        ? 'Tinggal ${part.stock}'
+        : '${part.stock} unit';
   }
 }
 
@@ -179,39 +237,17 @@ class StaffList extends StatelessWidget {
               children: [
                 const Expanded(child: SectionHeading(title: 'Akun staf')),
                 IconButton(
-                  tooltip: 'Tambah akun staf',
+                  tooltip: 'Buat akun staf',
                   onPressed: () => showCreateStaffDialog(context, categories),
                   icon: const Icon(Icons.person_add_alt_1),
                 ),
               ],
             ),
-            if (staff.isEmpty)
-              const Text('Belum ada akun staf.')
-            else
-              ...staff.map((member) {
-                final isTech = member.isTechnician;
-                final available = member.isAvailable;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(roleIcon(_roleFromString(
-                      member.role.isEmpty ? 'manager' : member.role))),
-                  title: Text(member.name),
-                  subtitle: Text(
-                    '${member.role} · ${member.serviceArea ?? member.email}'
-                    '${isTech ? ' · ${available ? 'Aktif' : 'Nonaktif'}' : ''}',
-                  ),
-                  trailing: isTech
-                      ? IconButton(
-                          tooltip: 'Ubah teknisi',
-                          icon: const Icon(Icons.edit_outlined),
-                          onPressed: () =>
-                              showTechnicianEditor(context, member, categories),
-                        )
-                      : null,
-                );
-              }),
+            for (final member in staff) _tile(context, member),
+            const SizedBox(height: AppSpacing.x1),
             Text(
-              'Peran pelanggan dibuat melalui registrasi; akun teknisi/admin/manajer dikelola di sini.',
+              'Akun teknisi, admin, dan manajer dibuat di sini. Pelanggan '
+              'mendaftar sendiri dari aplikasi.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -219,11 +255,33 @@ class StaffList extends StatelessWidget {
       ),
     );
   }
+
+  Widget _tile(BuildContext context, StaffMember member) {
+    final role = _roleOf(member.role);
+    final isTechnician = member.isTechnician;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(roleIcon(role)),
+      title: Text(member.name),
+      subtitle: Text(joinFacts([
+        role.label,
+        isTechnician ? member.serviceArea ?? member.email : member.email,
+        if (isTechnician && !member.isAvailable) 'Sedang tidak menerima tugas',
+      ])),
+      trailing: isTechnician
+          ? IconButton(
+              tooltip: 'Ubah data ${member.name}',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () =>
+                  showTechnicianEditor(context, member, categories),
+            )
+          : null,
+    );
+  }
 }
 
-SerfixRole _roleFromString(String role) => switch (role) {
+SerfixRole _roleOf(String role) => switch (role) {
       'technician' => SerfixRole.technician,
       'admin' => SerfixRole.admin,
-      'manager' => SerfixRole.manager,
-      _ => SerfixRole.customer,
+      _ => SerfixRole.manager,
     };

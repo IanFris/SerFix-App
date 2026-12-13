@@ -38,23 +38,24 @@ class BookingVoucherStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const BookingStepHeading(number: 5, title: 'Voucher promo (opsional)'),
+        const BookingStepHeading(number: 5, title: 'Voucher (opsional)'),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: controller,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Kode voucher',
-                  hintText: 'Masukkan kode voucher',
+                  hintText:
+                      vouchers.isEmpty ? null : 'Ketik, atau pilih di bawah',
                 ),
               ),
             ),
             const SizedBox(width: AppSpacing.x2),
             FilledButton.tonal(
               onPressed: checking ? null : onApply,
-              child: Text(checking ? '...' : 'Cek'),
+              child: Text(checking ? 'Mengecek' : 'Pakai'),
             ),
           ],
         ),
@@ -84,7 +85,9 @@ class BookingVoucherStep extends StatelessWidget {
             child: Text(
               statusMessage,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: applied ? AppColors.success : theme.colorScheme.error,
+                color: applied
+                    ? AppColors.successOn(theme.brightness)
+                    : theme.colorScheme.error,
                 fontWeight: FontWeight.w600,
               ),
             ),

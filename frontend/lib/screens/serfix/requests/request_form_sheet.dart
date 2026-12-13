@@ -137,18 +137,29 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
       setState(() {
         _appliedVoucherCode = res.code.isEmpty ? code.toUpperCase() : res.code;
         _voucherDiscount = res.discountAmount;
-        _voucherStatusMessage =
-            'Voucher $_appliedVoucherCode diterapkan (-${formatRupiah(_voucherDiscount)})';
+        _voucherStatusMessage = 'Voucher $_appliedVoucherCode dipakai. Hemat '
+            '${formatRupiah(_voucherDiscount)}.';
       });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _appliedVoucherCode = null;
         _voucherDiscount = 0;
-        _voucherStatusMessage = error.toString();
+        _voucherStatusMessage = friendlyError(error);
       });
     } finally {
       if (mounted) setState(() => _checkingVoucher = false);
+    }
+  }
+
+  /// Potongan voucher bergantung pada harga layanan, jadi dicek ulang bila
+  /// layanannya berganti.
+  void _selectService(int id) {
+    setState(() => _categoryId = id);
+    final category =
+        _selectedCategory(context.read<SerfixProvider>().categories);
+    if (_appliedVoucherCode != null && category != null) {
+      unawaited(_applyVoucher(category.baseFee));
     }
   }
 
@@ -256,8 +267,8 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('Pesan layanan',
-                        style: theme.textTheme.titleLarge),
+                    child:
+                        Text('Pesan servis', style: theme.textTheme.titleLarge),
                   ),
                   IconButton(
                     tooltip: 'Tutup',
@@ -281,7 +292,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                     BookingServiceStep(
                       categories: categories,
                       selectedId: _categoryId,
-                      onSelected: (id) => setState(() => _categoryId = id),
+                      onSelected: _selectService,
                     ),
                     const SizedBox(height: AppSpacing.x4),
                     BookingScheduleStep(
@@ -369,10 +380,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
         _photoBytes = bytes;
       });
     } catch (error) {
-      if (mounted) {
-        showSerfixMessage(context, 'Foto belum dapat dipilih: $error',
-            error: true);
-      }
+      if (mounted) showSerfixError(context, error);
     }
   }
 
@@ -382,7 +390,9 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
     setState(() => _scheduleMissing = scheduledAt == null);
     if (!formValid || scheduledAt == null || _categoryId == null) {
       showSerfixMessage(
-          context, 'Lengkapi data yang ditandai sebelum mengirim.',
+          context,
+          'Masih ada yang belum diisi. Cek bagian yang bertanda '
+          'merah.',
           error: true);
       return;
     }
@@ -400,38 +410,35 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
         voucherCode: _appliedVoucherCode,
       );
       if (!mounted) return;
-      String? photoMessage;
+      var photoSent = true;
       final photo = _photo;
       final photoBytes = _photoBytes;
       if (photo != null && photoBytes != null) {
-        if (requestId == null) {
-          photoMessage = 'Pesanan terkirim, tetapi foto belum tertaut. Anda '
-              'dapat menambahkannya dari menu Lampiran.';
-        } else {
-          try {
-            await provider.uploadAttachment(
-              requestId: requestId,
-              kind: 'damage',
-              fileName: photo.name,
-              base64: base64Encode(photoBytes),
-            );
-          } catch (error) {
-            photoMessage = 'Pesanan terkirim, tetapi foto belum terunggah: '
-                '$error. Anda dapat mengunggahnya lagi dari menu Lampiran.';
-          }
+        try {
+          if (requestId == null) throw StateError('ID pesanan kosong');
+          await provider.uploadAttachment(
+            requestId: requestId,
+            kind: 'damage',
+            fileName: photo.name,
+            base64: base64Encode(photoBytes),
+          );
+        } catch (_) {
+          // Pesanannya sudah masuk, jadi cukup arahkan ke tempat kirim foto.
+          photoSent = false;
         }
       }
       if (!mounted) return;
       Navigator.of(context).pop();
       showSerfixMessage(
         context,
-        photoMessage ??
-            'Pesanan terkirim. Kami akan memberi tahu Anda saat teknisi '
-                'dikonfirmasi.',
-        error: photoMessage != null,
+        photoSent
+            ? 'Pesanan terkirim. Kami kabari begitu teknisinya ditentukan.'
+            : 'Pesanan terkirim, tetapi fotonya gagal dikirim. Kirim lagi '
+                'lewat "Foto & bukti" di kartu pesanannya.',
+        error: !photoSent,
       );
     } catch (error) {
-      if (mounted) showSerfixMessage(context, error.toString(), error: true);
+      if (mounted) showSerfixError(context, error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

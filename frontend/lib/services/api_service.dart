@@ -18,8 +18,40 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Permintaan tidak sampai ke server atau tidak dijawab tepat waktu.
+/// Dibedakan dari penolakan server supaya aplikasi hanya menyebut "offline"
+/// saat koneksinya memang bermasalah.
+class ConnectionException extends ApiException {
+  const ConnectionException(super.message, [super.statusCode]);
+}
+
 class ApiService {
   static const _timeout = Duration(seconds: 20);
+
+  static const slowServerMessage =
+      'Server SerFix lama tidak menjawab. Periksa internet Anda, lalu coba '
+      'lagi.';
+  static const unreadableMessage =
+      'Jawaban dari server SerFix tidak terbaca. Coba lagi beberapa saat lagi.';
+  static const _sessionEndedMessage =
+      'Sesi Anda sudah berakhir. Silakan masuk lagi.';
+
+  static String get offlineMessage => ApiConstants.allowCustomBaseUrl
+      ? 'Tidak bisa terhubung ke server SerFix. Periksa internet atau alamat '
+          'servernya, lalu coba lagi.'
+      : 'Tidak bisa terhubung ke SerFix. Periksa internet Anda, lalu coba '
+          'lagi.';
+
+  /// Pengganti bila server tidak menyertakan penjelasan, misalnya saat yang
+  /// menjawab adalah halaman galat bawaan server web.
+  static String _statusMessage(int statusCode) => switch (statusCode) {
+        401 => _sessionEndedMessage,
+        413 => 'Ukuran berkas terlalu besar untuk dikirim.',
+        429 => 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.',
+        >= 500 =>
+          'Server SerFix sedang bermasalah. Coba lagi beberapa menit lagi.',
+        _ => unreadableMessage,
+      };
 
   /// Menjalankan request HTTP dengan batas waktu dan pesan error yang jelas.
   /// Request tidak diulang otomatis agar operasi mutasi tidak terkirim dua kali.
@@ -27,12 +59,11 @@ class ApiService {
     try {
       return await request.timeout(_timeout);
     } on TimeoutException {
-      throw const ApiException(
-          'Server tidak merespons. Periksa koneksi lalu coba lagi.', 408);
-    } on http.ClientException {
-      throw ApiException(ApiConstants.allowCustomBaseUrl
-          ? 'Tidak dapat terhubung ke server. Periksa koneksi atau Base URL.'
-          : 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+      throw const ConnectionException(slowServerMessage, 408);
+    } on Exception {
+      // ClientException, sertifikat TLS ditolak, dan sejenisnya: permintaan
+      // tidak pernah dijawab server.
+      throw ConnectionException(offlineMessage);
     }
   }
 
@@ -52,8 +83,7 @@ class ApiService {
   }) async {
     final token = tokenOverride ?? (await SessionService.getUser())?.token;
     if (token == null || token.isEmpty) {
-      throw const ApiException(
-          'Sesi login tidak valid. Silakan login kembali.', 401);
+      throw const ApiException(_sessionEndedMessage, 401);
     }
     return {
       if (jsonContentType) 'Content-Type': 'application/json',
@@ -64,12 +94,10 @@ class ApiService {
   static Map<String, dynamic> _response(http.Response response) {
     try {
       final body = response.body.trim();
-      if (body.isEmpty) {
-        throw const ApiException('Server tidak mengirimkan data respons.');
-      }
-      final decoded = jsonDecode(body);
+      final decoded = body.isEmpty ? null : jsonDecode(body);
       if (decoded is! Map<String, dynamic>) {
-        throw const ApiException('Format respon dari server tidak valid.');
+        throw ApiException(
+            _statusMessage(response.statusCode), response.statusCode);
       }
       if (response.statusCode < 200 ||
           response.statusCode >= 300 ||
@@ -78,13 +106,14 @@ class ApiService {
         throw ApiException(
           message is String && message.isNotEmpty
               ? message
-              : 'Gagal menghubungi server (HTTP ${response.statusCode}).',
+              : _statusMessage(response.statusCode),
           response.statusCode,
         );
       }
       return decoded;
     } on FormatException {
-      throw const ApiException('Format respon dari server tidak valid.');
+      throw ApiException(
+          _statusMessage(response.statusCode), response.statusCode);
     }
   }
 
@@ -108,7 +137,7 @@ class ApiService {
 
   static List<Map<String, dynamic>> _mapList(dynamic value) {
     if (value is! List) {
-      throw const ApiException('Format daftar dari server tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return value
         .whereType<Map<dynamic, dynamic>>()
@@ -121,7 +150,7 @@ class ApiService {
   static Map<String, dynamic> _mapObject(dynamic value) {
     if (value == null) return <String, dynamic>{};
     if (value is Map) return Map<String, dynamic>.from(value);
-    throw const ApiException('Format data dari server tidak valid.');
+    throw const ApiException(unreadableMessage);
   }
 
   static Future<User> login(String email, String password,
@@ -224,7 +253,7 @@ class ApiService {
         .replace(queryParameters: {'id': '$requestId'});
     final data = await _getData(uri.toString());
     if (data is! Map) {
-      throw const ApiException('Format detail pengajuan tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return SerfixRequest.fromJson(Map<String, dynamic>.from(data));
   }
@@ -232,7 +261,7 @@ class ApiService {
   static Future<DashboardSummary> getDashboardSummary() async {
     final data = await _getData(ApiConstants.summary);
     if (data is! Map) {
-      throw const ApiException('Format ringkasan SerFix tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return DashboardSummary.fromJson(Map<String, dynamic>.from(data));
   }
@@ -279,7 +308,7 @@ class ApiService {
         .replace(queryParameters: {'action': 'profile', 'id': '$id'});
     final data = await _getData(uri.toString());
     if (data is! Map) {
-      throw const ApiException('Format profil teknisi tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return TechnicianProfile.fromJson(Map<String, dynamic>.from(data));
   }
@@ -481,7 +510,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getSyncState() async {
     final data = await _getData('${ApiConstants.enhancements}?action=sync');
     if (data is! Map) {
-      throw const ApiException('Format sinkronisasi tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return Map<String, dynamic>.from(data);
   }
@@ -577,7 +606,7 @@ class ApiService {
       'provider': provider,
     });
     if (data is! Map) {
-      throw const ApiException('Format transaksi gateway tidak valid.');
+      throw const ApiException(unreadableMessage);
     }
     return GatewayTransaction.fromJson(Map<String, dynamic>.from(data));
   }

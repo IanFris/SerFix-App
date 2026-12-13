@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/format.php';
 require_once __DIR__ . '/../helpers/notifications.php';
 
 $db = (new Database())->getConnection();
@@ -12,7 +13,7 @@ $user = requireUserRole($db, ['technician', 'admin', 'manager', 'customer']);
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $requestId = filter_input(INPUT_GET, 'request_id', FILTER_VALIDATE_INT);
     if ($requestId === false || $requestId === null || $requestId < 1) {
-        sendResponse('error', 'ID pengajuan tidak valid.', null, 400);
+        sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
     }
     $stmt = $db->prepare(
         'SELECT wo.*, sr.customer_id, sr.technician_id, sr.status AS request_status,
@@ -23,11 +24,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $stmt->execute([':request_id' => $requestId]);
     $workOrder = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$workOrder) {
-        sendResponse('error', 'Work order belum dibuat.', null, 404);
+        sendResponse('error', 'Pesanan ini belum punya catatan pekerjaan.', null, 404);
     }
     if (($user['role'] === 'customer' && (int)$workOrder['customer_id'] !== $user['id']) ||
         ($user['role'] === 'technician' && (int)$workOrder['technician_id'] !== $user['id'])) {
-        sendResponse('error', 'Anda tidak memiliki akses ke work order ini.', null, 403);
+        sendResponse('error', 'Catatan pekerjaan ini bukan milik pesanan Anda.', null, 403);
     }
     $parts = $db->prepare(
         'SELECT p.id, p.sku, p.name, wop.quantity, wop.unit_price
@@ -43,14 +44,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendResponse('error', 'Gunakan metode GET atau POST.', null, 405);
 }
 if ($user['role'] !== 'technician') {
-    sendResponse('error', 'Hanya teknisi yang dapat memperbarui work order.', null, 403);
+    sendResponse('error', 'Hanya teknisi yang bisa mengisi catatan pekerjaan.', null, 403);
 }
 
 $input = getRequestData();
 $action = $input['action'] ?? '';
 $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
 if (!is_string($action) || $requestId === false || $requestId === null || $requestId < 1) {
-    sendResponse('error', 'Aksi dan ID pengajuan tidak valid.', null, 400);
+    sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
 }
 
 $db->beginTransaction();
@@ -64,7 +65,7 @@ try {
     $request = $requestStmt->fetch(PDO::FETCH_ASSOC);
     if (!$request) {
         $db->rollBack();
-        sendResponse('error', 'Penugasan tidak ditemukan.', null, 404);
+        sendResponse('error', 'Pesanan ini tidak ada di daftar tugas Anda.', null, 404);
     }
     $orderStmt = $db->prepare(
         'INSERT INTO work_orders (service_request_id) VALUES (:request_id)
@@ -76,7 +77,9 @@ try {
     if ($action === 'start') {
         if ($request['status'] !== 'assigned' || $request['estimate_approved_at'] === null) {
             $db->rollBack();
-            sendResponse('error', 'Pelanggan harus menyetujui estimasi sebelum pekerjaan dimulai.', null, 409);
+            sendResponse('error', $request['estimate_approved_at'] === null
+                ? 'Pelanggan belum menyetujui biayanya. Servis bisa dimulai setelah disetujui.'
+                : 'Servis ini sudah dimulai, selesai, atau dibatalkan. Muat ulang pesanannya.', null, 409);
         }
         $updateOrder = $db->prepare('UPDATE work_orders SET started_at = NOW() WHERE id = :id');
         $updateOrder->execute([':id' => $workOrderId]);
@@ -88,8 +91,9 @@ try {
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
              VALUES (:request_id, :actor_id, "work_started", "Teknisi memulai pekerjaan.")'
         )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
-        notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Pekerjaan dimulai',
-            sprintf('Teknisi mulai mengerjakan servis #%d.', $requestId), 'request');
+        notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Servis dimulai',
+            sprintf('%s mulai mengerjakan %s, pesanan #%d.', $user['name'],
+                (string)$request['device_name'], $requestId), 'request');
         $db->commit();
         sendResponse('success', 'Pekerjaan dimulai.', null);
     }
@@ -97,17 +101,23 @@ try {
     if ($action === 'save') {
         if (!in_array($request['status'], ['assigned', 'in_progress', 'waiting_approval'], true)) {
             $db->rollBack();
-            sendResponse('error', 'Work order tidak dapat diubah pada status saat ini.', null, 409);
+            sendResponse('error', 'Pesanan ini sudah selesai atau batal, jadi catatannya tidak bisa diubah lagi.', null, 409);
         }
         $diagnosis = trim((string)($input['diagnosis'] ?? ''));
         $description = trim((string)($input['work_description'] ?? ''));
         $notes = trim((string)($input['technician_notes'] ?? ''));
         $partsInput = $input['parts'] ?? [];
-        if ($diagnosis === '' || $description === '' ||
-            mb_strlen($diagnosis) > 5000 || mb_strlen($description) > 5000 ||
-            mb_strlen($notes) > 5000 || !is_array($partsInput)) {
+        $problem = match (true) {
+            $diagnosis === '' => 'Tulis dulu hasil pemeriksaannya.',
+            $description === '' => 'Tulis dulu pekerjaan yang dilakukan.',
+            mb_strlen($diagnosis) > 5000 || mb_strlen($description) > 5000 || mb_strlen($notes) > 5000 =>
+                'Hasil pemeriksaan, pekerjaan, dan catatan masing-masing maksimal 5.000 karakter.',
+            !is_array($partsInput) => 'Daftar sparepartnya tidak terbaca. Coba simpan lagi.',
+            default => null,
+        };
+        if ($problem !== null) {
             $db->rollBack();
-            sendResponse('error', 'Diagnosis, pekerjaan, catatan, atau sparepart tidak valid.', null, 400);
+            sendResponse('error', $problem, null, 400);
         }
 
         $oldPartsStmt = $db->prepare(
@@ -126,7 +136,7 @@ try {
         foreach ($partsInput as $part) {
             if (!is_array($part)) {
                 $db->rollBack();
-                sendResponse('error', 'Daftar sparepart tidak valid.', null, 400);
+                sendResponse('error', 'Daftar sparepartnya tidak terbaca. Coba simpan lagi.', null, 400);
             }
             $partId = filter_var($part['part_id'] ?? null, FILTER_VALIDATE_INT);
             $quantity = filter_var($part['quantity'] ?? null, FILTER_VALIDATE_INT);
@@ -134,7 +144,7 @@ try {
                 $quantity === false || $quantity === null || $quantity < 1 ||
                 isset($newParts[$partId])) {
                 $db->rollBack();
-                sendResponse('error', 'ID sparepart dan jumlah wajib valid serta tidak boleh duplikat.', null, 400);
+                sendResponse('error', 'Cek lagi daftar sparepartnya: jumlahnya minimal 1, dan satu sparepart cukup ditulis sekali.', null, 400);
             }
             $newParts[(int)$partId] = (int)$quantity;
         }
@@ -145,7 +155,7 @@ try {
         if ($partIds !== []) {
             $placeholders = implode(',', array_fill(0, count($partIds), '?'));
             $stockStmt = $db->prepare(
-                "SELECT id, stock_quantity, unit_price FROM parts
+                "SELECT id, name, stock_quantity, unit_price FROM parts
                  WHERE id IN ($placeholders) AND is_active = 1 ORDER BY id FOR UPDATE"
             );
             $stockStmt->execute($partIds);
@@ -154,7 +164,7 @@ try {
             }
             if (count($partRows) !== count($partIds)) {
                 $db->rollBack();
-                sendResponse('error', 'Salah satu sparepart sudah tidak aktif atau tidak ditemukan.', null, 409);
+                sendResponse('error', 'Salah satu sparepart sudah tidak ada di stok. Hapus dari daftar, lalu simpan lagi.', null, 409);
             }
         }
 
@@ -165,7 +175,13 @@ try {
             $stock = (int)$partRows[$partId]['stock_quantity'];
             if ($newQuantity > $oldQuantity && $stock < $newQuantity - $oldQuantity) {
                 $db->rollBack();
-                sendResponse('error', 'Stok ' . $partId . ' tidak mencukupi.', null, 409);
+                // Yang sudah dicatat di pesanan ini ikut dihitung.
+                $available = $stock + $oldQuantity;
+                sendResponse('error', $available > 0
+                    ? sprintf('Stok %s hanya cukup untuk %d. Kurangi jumlahnya, atau minta admin menambah stok.',
+                        $partRows[$partId]['name'], $available)
+                    : sprintf('Stok %s habis. Hapus dari daftar, atau minta admin menambah stok.',
+                        $partRows[$partId]['name']), null, 409);
             }
             $adjust = $oldQuantity - $newQuantity;
             if ($adjust !== 0) {
@@ -234,14 +250,19 @@ try {
         if ($changedEstimate) {
             $db->prepare(
                 'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
-                 VALUES (:request_id, :actor_id, "estimate_updated", "Teknisi memperbarui diagnosis, sparepart, dan estimasi biaya.")'
-            )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+                 VALUES (:request_id, :actor_id, "estimate_updated", :description)'
+            )->execute([
+                ':request_id' => $requestId,
+                ':actor_id' => $user['id'],
+                ':description' => sprintf('Biaya berubah dari %s menjadi %s setelah diperiksa teknisi.',
+                    formatRupiah($oldEstimate), formatRupiah($total)),
+            ]);
         }
         if ($approvedAt === null && ($changedEstimate || $firstDiagnosis)) {
             notifyUsers($db, [(int)$request['customer_id']], $requestId,
-                'Estimasi biaya perlu persetujuan',
-                sprintf('Estimasi servis #%d: Rp%s. Setujui agar pekerjaan dapat dilanjutkan.',
-                    $requestId, number_format((float)$total, 0, ',', '.')), 'estimate');
+                'Biaya menunggu persetujuan Anda',
+                sprintf('Biaya pesanan #%d: %s. Setujui supaya servisnya bisa lanjut.',
+                    $requestId, formatRupiah($total)), 'estimate');
         }
         $db->commit();
         sendResponse(
@@ -256,7 +277,9 @@ try {
     if ($action === 'complete') {
         if ($request['status'] !== 'in_progress' || $request['estimate_approved_at'] === null) {
             $db->rollBack();
-            sendResponse('error', 'Pekerjaan hanya dapat diselesaikan setelah estimasi disetujui.', null, 409);
+            sendResponse('error', $request['estimate_approved_at'] === null
+                ? 'Pelanggan belum menyetujui biayanya. Servis bisa ditandai selesai setelah disetujui.'
+                : 'Servis ini belum dimulai atau sudah selesai. Muat ulang pesanannya.', null, 409);
         }
         $details = $db->prepare(
             'SELECT diagnosis, work_description FROM work_orders WHERE id = :id'
@@ -266,7 +289,7 @@ try {
         if (!$workDetails || trim((string)$workDetails['diagnosis']) === '' ||
             trim((string)$workDetails['work_description']) === '') {
             $db->rollBack();
-            sendResponse('error', 'Lengkapi diagnosis dan pekerjaan sebelum menyelesaikan servis.', null, 409);
+            sendResponse('error', 'Isi dulu hasil pemeriksaan dan pekerjaan yang dilakukan, baru tandai selesai.', null, 409);
         }
         $completeOrder = $db->prepare(
             'UPDATE work_orders SET completed_at = NOW() WHERE id = :id'
@@ -311,26 +334,31 @@ try {
                 ':months' => (int)$request['warranty_months'],
             ]);
         }
+        $warrantyText = (int)$request['warranty_months'] > 0
+            ? sprintf(' Garansinya berlaku %d bulan.', (int)$request['warranty_months'])
+            : '';
         $db->prepare(
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
-             VALUES (:request_id, :actor_id, "completed", "Servis selesai; riwayat dan garansi diperbarui.")'
-        )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
+             VALUES (:request_id, :actor_id, "completed", :description)'
+        )->execute([
+            ':request_id' => $requestId,
+            ':actor_id' => $user['id'],
+            ':description' => 'Servis selesai.' . $warrantyText,
+        ]);
         notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Servis selesai',
-            (int)$request['warranty_months'] > 0
-                ? sprintf('Servis #%d selesai. Garansi %d bulan aktif; silakan lakukan pembayaran.',
-                    $requestId, (int)$request['warranty_months'])
-                : sprintf('Servis #%d selesai. Silakan lakukan pembayaran.', $requestId),
+            sprintf('Pesanan #%d selesai. Yang perlu dibayar %s.%s', $requestId,
+                formatRupiah((float)$request['estimate_amount']), $warrantyText),
             'request');
         $db->commit();
         sendResponse('success', 'Servis selesai dan garansi diterbitkan.', null);
     }
 
     $db->rollBack();
-    sendResponse('error', 'Aksi work order tidak dikenal.', null, 400);
+    sendResponse('error', 'Aksi tidak dikenal.', null, 400);
 } catch (Throwable $exception) {
     if ($db->inTransaction()) {
         $db->rollBack();
     }
     error_log('SerFix work order: ' . $exception->getMessage());
-    sendResponse('error', 'Work order gagal diperbarui.', null, 500);
+    sendResponse('error', 'Perubahan ini belum tersimpan. Coba lagi.', null, 500);
 }

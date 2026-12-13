@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/format.php';
 require_once __DIR__ . '/../helpers/rate_limit.php';
 require_once __DIR__ . '/../helpers/notifications.php';
 require_once __DIR__ . '/../helpers/rewards.php';
@@ -14,7 +15,7 @@ $user = requireUserRole($db, ['customer', 'admin', 'manager']);
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $requestId = filter_input(INPUT_GET, 'request_id', FILTER_VALIDATE_INT);
     if ($requestId === false) {
-        sendResponse('error', 'ID pengajuan tidak valid.', null, 400);
+        sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
     }
     $sql = 'SELECT p.id, p.service_request_id, p.amount, p.method, p.status,
                    p.reference, p.paid_at, p.created_at, customer.name AS customer_name
@@ -45,20 +46,24 @@ $input = getRequestData();
 $action = $input['action'] ?? '';
 if (in_array($action, ['create', 'gateway_create'], true)) {
     enforceRateLimit($db, 'payment:' . $user['id'], 10, 600,
-        'Terlalu banyak percobaan pembayaran. Coba lagi dalam 10 menit.');
+        'Terlalu banyak percobaan pembayaran. Coba lagi 10 menit lagi.');
 }
 if (!is_string($action)) {
-    sendResponse('error', 'Aksi pembayaran tidak valid.', null, 400);
+    sendResponse('error', 'Aksi tidak dikenal.', null, 400);
 }
 
 if ($action === 'create' && $user['role'] === 'customer') {
     $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
     $method = $input['method'] ?? '';
     $reference = trim((string)($input['reference'] ?? ''));
-    if ($requestId === false || $requestId === null || $requestId < 1 ||
-        !in_array($method, ['cash', 'bank_transfer', 'qr'], true) ||
-        mb_strlen($reference) > 120) {
-        sendResponse('error', 'Pengajuan, metode, atau referensi pembayaran tidak valid.', null, 400);
+    $problem = match (true) {
+        !$requestId || $requestId < 1 => 'Pesanan ini tidak ditemukan.',
+        !in_array($method, ['cash', 'bank_transfer', 'qr'], true) => 'Pilih dulu cara bayarnya.',
+        mb_strlen($reference) > 120 => 'Nomor referensi maksimal 120 karakter.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $db->beginTransaction();
     try {
@@ -71,7 +76,7 @@ if ($action === 'create' && $user['role'] === 'customer') {
         $amount = $requestStmt->fetchColumn();
         if ($amount === false) {
             $db->rollBack();
-            sendResponse('error', 'Pembayaran hanya tersedia untuk servis selesai milik Anda.', null, 404);
+            sendResponse('error', 'Pembayaran bisa dilakukan setelah servisnya selesai.', null, 404);
         }
         $existing = $db->prepare(
             'SELECT status FROM payments WHERE service_request_id = :request_id
@@ -80,7 +85,7 @@ if ($action === 'create' && $user['role'] === 'customer') {
         $existing->execute([':request_id' => $requestId]);
         if (in_array($existing->fetchColumn(), ['pending', 'paid'], true)) {
             $db->rollBack();
-            sendResponse('error', 'Pembayaran sebelumnya masih menunggu verifikasi atau sudah lunas.', null, 409);
+            sendResponse('error', 'Pembayaran pesanan ini sedang dicek admin atau sudah lunas.', null, 409);
         }
         $stmt = $db->prepare(
             'INSERT INTO payments (service_request_id, customer_id, amount, method, reference)
@@ -94,13 +99,23 @@ if ($action === 'create' && $user['role'] === 'customer') {
             ':reference' => $reference !== '' ? $reference : null,
         ]);
         $paymentId = (int)$db->lastInsertId();
+        $methodText = match ($method) {
+            'cash' => 'tunai',
+            'bank_transfer' => 'lewat transfer bank',
+            default => 'lewat pembayaran online',
+        };
         $db->prepare(
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
-             VALUES (:request_id, :actor_id, "payment_pending", "Pembayaran dicatat dan menunggu verifikasi admin.")'
-        )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
-        notifyUsers($db, staffUserIds($db), $requestId, 'Pembayaran menunggu verifikasi',
-            sprintf('Pembayaran servis #%d sebesar Rp%s perlu diverifikasi.',
-                $requestId, number_format((float)$amount, 0, ',', '.')), 'payment');
+             VALUES (:request_id, :actor_id, "payment_pending", :description)'
+        )->execute([
+            ':request_id' => $requestId,
+            ':actor_id' => $user['id'],
+            ':description' => sprintf('Pelanggan membayar %s %s. Menunggu dicek admin.',
+                formatRupiah((float)$amount), $methodText),
+        ]);
+        notifyUsers($db, staffUserIds($db), $requestId, 'Pembayaran perlu dicek',
+            sprintf('%s %s untuk pesanan #%d.', formatRupiah((float)$amount), $methodText, $requestId),
+            'payment');
         $db->commit();
         sendResponse('success', 'Pembayaran dicatat dan menunggu verifikasi admin.', [
             'id' => $paymentId,
@@ -111,7 +126,7 @@ if ($action === 'create' && $user['role'] === 'customer') {
             $db->rollBack();
         }
         error_log('SerFix payment create: ' . $exception->getMessage());
-        sendResponse('error', 'Pembayaran gagal dicatat.', null, 500);
+        sendResponse('error', 'Pembayaran Anda belum tercatat. Coba lagi.', null, 500);
     }
 }
 
@@ -119,7 +134,7 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
     $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
     $provider = mb_substr(trim((string)($input['provider'] ?? 'qris')), 0, 60);
     if ($requestId === false || $requestId === null || $requestId < 1) {
-        sendResponse('error', 'ID pengajuan pembayaran tidak valid.', null, 400);
+        sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
     }
     $db->beginTransaction();
     try {
@@ -130,7 +145,7 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
         $amount = $request->fetchColumn();
         if ($amount === false) {
             $db->rollBack();
-            sendResponse('error', 'Payment gateway hanya tersedia untuk servis selesai milik Anda.', null, 404);
+            sendResponse('error', 'Pembayaran bisa dilakukan setelah servisnya selesai.', null, 404);
         }
         $existing = $db->prepare('SELECT status FROM payments
                                   WHERE service_request_id = :request_id
@@ -138,7 +153,7 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
         $existing->execute([':request_id' => $requestId]);
         if (in_array($existing->fetchColumn(), ['pending', 'paid'], true)) {
             $db->rollBack();
-            sendResponse('error', 'Pembayaran untuk servis ini masih aktif atau sudah lunas.', null, 409);
+            sendResponse('error', 'Pembayaran pesanan ini sedang dicek admin atau sudah lunas.', null, 409);
         }
         $db->prepare('INSERT INTO payments
                       (service_request_id, customer_id, amount, method, status, reference)
@@ -151,6 +166,10 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
            ]);
         $paymentId = (int)$db->lastInsertId();
         $gatewayReference = 'SF-' . $paymentId . '-' . bin2hex(random_bytes(8));
+        // Kode yang dipegang pelanggan harus sama dengan yang dilihat admin
+        // di daftar pembayaran.
+        $db->prepare('UPDATE payments SET reference = :reference WHERE id = :id')
+           ->execute([':reference' => $gatewayReference, ':id' => $paymentId]);
         $checkoutUrl = '';
         $midtransServerKey = serfixEnv('SERFIX_MIDTRANS_SERVER_KEY', '');
         $xenditSecretKey = serfixEnv('SERFIX_XENDIT_SECRET_KEY', '');
@@ -232,7 +251,7 @@ if ($action === 'gateway_create' && $user['role'] === 'customer') {
     } catch (Throwable $exception) {
         if ($db->inTransaction()) $db->rollBack();
         error_log('SerFix gateway create: ' . $exception->getMessage());
-        sendResponse('error', 'Pembuatan transaksi gateway gagal.', null, 500);
+        sendResponse('error', 'Pembayaran online sedang bermasalah. Coba lagi, atau pilih cara bayar lain.', null, 500);
     }
 }
 
@@ -241,7 +260,7 @@ if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true))
     $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
     $reference = mb_substr(trim((string)($input['reference'] ?? '')), 0, 160);
     if ($paymentId === false || $paymentId === null || $paymentId < 1 || $amount === false || $amount <= 0) {
-        sendResponse('error', 'Pembayaran atau jumlah refund tidak valid.', null, 400);
+        sendResponse('error', 'Isi jumlah dana yang dikembalikan, lebih dari Rp 0.', null, 400);
     }
     $db->beginTransaction();
     try {
@@ -251,7 +270,7 @@ if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true))
         $row = $payment->fetch(PDO::FETCH_ASSOC);
         if (!$row || $row['status'] !== 'paid' || $amount > (float)$row['amount']) {
             $db->rollBack();
-            sendResponse('error', 'Pembayaran tidak memenuhi syarat refund.', null, 409);
+            sendResponse('error', 'Dana hanya bisa dikembalikan untuk pembayaran yang lunas, paling banyak sebesar yang dibayar.', null, 409);
         }
         $db->prepare('INSERT INTO refunds (payment_id,amount,reference,status,processed_by)
                       VALUES (:payment_id,:amount,:reference,"pending",:processor)')
@@ -259,13 +278,15 @@ if ($action === 'refund' && in_array($user['role'], ['admin', 'manager'], true))
                       ':reference' => $reference, ':processor' => $user['id']]);
         $db->prepare('UPDATE payments SET status="refunded" WHERE id=:id')
            ->execute([':id' => $paymentId]);
-        notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'], 'Refund diproses',
-            sprintf('Refund Rp%s sedang diproses.', number_format((float)$amount, 0, ',', '.')), 'payment');
+        notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'], 'Dana Anda akan dikembalikan',
+            sprintf('%s untuk pesanan #%d sedang kami siapkan.', formatRupiah((float)$amount),
+                (int)$row['service_request_id']), 'payment');
         $db->commit();
         sendResponse('success', 'Refund dicatat untuk diproses.', null, 201);
     } catch (Throwable $exception) {
         if ($db->inTransaction()) $db->rollBack();
-        sendResponse('error', 'Refund gagal dicatat.', null, 500);
+        error_log('SerFix refund create: ' . $exception->getMessage());
+        sendResponse('error', 'Pengembalian dana belum tercatat. Coba lagi.', null, 500);
     }
 }
 
@@ -274,7 +295,7 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
     $decision = $input['decision'] ?? '';
     if ($paymentId === false || $paymentId === null || $paymentId < 1 ||
         !in_array($decision, ['paid', 'rejected'], true)) {
-        sendResponse('error', 'Pembayaran dan keputusan verifikasi tidak valid.', null, 400);
+        sendResponse('error', 'Pilih terima atau tolak untuk pembayaran ini.', null, 400);
     }
     $db->beginTransaction();
     try {
@@ -285,7 +306,7 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
         $row = $payment->fetch(PDO::FETCH_ASSOC);
         if (!$row || $row['status'] !== 'pending') {
             $db->rollBack();
-            sendResponse('error', 'Pembayaran tidak ditemukan atau sudah diverifikasi.', null, 409);
+            sendResponse('error', 'Pembayaran ini sudah diputuskan. Muat ulang daftarnya.', null, 409);
         }
         $update = $db->prepare(
             'UPDATE payments SET status = :status, verified_by = :verifier,
@@ -308,14 +329,17 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
             ':actor_id' => $user['id'],
             ':event_type' => 'payment_' . $decision,
             ':description' => $decision === 'paid'
-                ? 'Admin memverifikasi pembayaran.'
-                : 'Admin menolak pembayaran; pelanggan dapat mengirim ulang bukti.',
+                ? 'Pembayaran diterima. Pesanan ini lunas.'
+                : 'Pembayaran ditolak. Pelanggan bisa membayar lagi.',
         ]);
+        $amountText = formatRupiah((float)$row['amount']);
         notifyUsers($db, [(int)$row['customer_id']], (int)$row['service_request_id'],
-            $decision === 'paid' ? 'Pembayaran diterima' : 'Pembayaran ditolak',
+            $decision === 'paid' ? 'Pembayaran diterima' : 'Pembayaran belum bisa diterima',
             $decision === 'paid'
-                ? 'Pembayaran Anda telah diverifikasi. Terima kasih!'
-                : 'Pembayaran belum dapat diverifikasi. Silakan kirim ulang bukti pembayaran.',
+                ? sprintf('%s untuk pesanan #%d sudah kami terima. Terima kasih.', $amountText,
+                    (int)$row['service_request_id'])
+                : sprintf('%s untuk pesanan #%d belum cocok dengan catatan kami. Cek lagi, lalu kirim ulang dari halaman pesanan.',
+                    $amountText, (int)$row['service_request_id']),
             'payment');
         $db->commit();
         sendResponse('success', 'Status pembayaran diperbarui.', null);
@@ -324,8 +348,8 @@ if ($action === 'verify' && in_array($user['role'], ['admin', 'manager'], true))
             $db->rollBack();
         }
         error_log('SerFix payment verification: ' . $exception->getMessage());
-        sendResponse('error', 'Verifikasi pembayaran gagal.', null, 500);
+        sendResponse('error', 'Keputusan pembayaran belum tersimpan. Coba lagi.', null, 500);
     }
 }
 
-sendResponse('error', 'Aksi pembayaran tidak diizinkan.', null, 403);
+sendResponse('error', 'Akun Anda tidak punya izin untuk ini.', null, 403);

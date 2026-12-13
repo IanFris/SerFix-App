@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../helpers/response.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../helpers/auth.php';
+require_once __DIR__ . '/../helpers/format.php';
 require_once __DIR__ . '/../helpers/notifications.php';
 require_once __DIR__ . '/../helpers/rewards.php';
 
@@ -109,11 +110,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }
     $search = trim((string)($_GET['search'] ?? ''));
     if ($search !== '') {
-        $conditions[] = '(LOWER(sr.device_name) LIKE LOWER(:search)
-                          OR LOWER(sr.issue_description) LIKE LOWER(:search)
-                          OR LOWER(customer.name) LIKE LOWER(:search)
-                          OR CAST(sr.id AS CHAR) LIKE :search)';
-        $params[':search'] = '%' . $search . '%';
+        // Tanpa emulasi prepare, satu nama parameter hanya boleh dipakai
+        // sekali, jadi tiap kolom punya parameternya sendiri.
+        $columns = ['sr.device_name', 'sr.issue_description', 'sc.name',
+                    'customer.name', 'CAST(sr.id AS CHAR)'];
+        $matches = [];
+        foreach ($columns as $index => $column) {
+            $matches[] = "LOWER($column) LIKE LOWER(:search$index)";
+            $params[":search$index"] = '%' . $search . '%';
+        }
+        $conditions[] = '(' . implode(' OR ', $matches) . ')';
     }
     $dateFrom = trim((string)($_GET['date_from'] ?? ''));
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
@@ -137,13 +143,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $sql .= " LIMIT $safeLimit OFFSET $safeOffset";
     }
     if ($requestId === false) {
-        sendResponse('error', 'ID layanan tidak valid.', null, 400);
+        sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
     }
     $stmt = $db->prepare($sql);
     $stmt->execute($params);
     $requests = $stmt->fetchAll(PDO::FETCH_ASSOC);
     if ($requestId !== null && $requests === []) {
-        sendResponse('error', 'Pengajuan servis tidak ditemukan.', null, 404);
+        sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 404);
     }
 
     foreach ($requests as &$request) {
@@ -197,7 +203,7 @@ if (!is_string($action)) {
 
 if ($action === 'create') {
     if ($user['role'] !== 'customer') {
-        sendResponse('error', 'Hanya pelanggan yang dapat mengajukan servis.', null, 403);
+        sendResponse('error', 'Hanya akun pelanggan yang bisa memesan servis.', null, 403);
     }
     $categoryId = filter_var($input['category_id'] ?? null, FILTER_VALIDATE_INT);
     $deviceName = trim((string)($input['device_name'] ?? ''));
@@ -205,12 +211,22 @@ if ($action === 'create') {
     $address = trim((string)($input['service_address'] ?? ''));
     $area = trim((string)($input['service_area'] ?? ''));
     $requestedAt = request_datetime($input['requested_at'] ?? null);
-    if ($categoryId === false || $categoryId === null || $deviceName === '' ||
-        mb_strlen($deviceName) > 160 || $issue === '' || mb_strlen($issue) > 5000 ||
-        $address === '' || mb_strlen($address) > 500 || $area === '' ||
-        mb_strlen($area) > 120 || $requestedAt === null ||
-        new DateTimeImmutable($requestedAt) <= new DateTimeImmutable()) {
-        sendResponse('error', 'Jenis layanan, perangkat, keluhan, alamat, area, dan jadwal valid wajib diisi.', null, 400);
+    $problem = match (true) {
+        !$categoryId => 'Pilih dulu layanan yang Anda butuhkan.',
+        $deviceName === '' || mb_strlen($deviceName) > 160 =>
+            'Tulis nama perangkatnya, maksimal 160 karakter.',
+        $issue === '' || mb_strlen($issue) > 5000 =>
+            'Ceritakan keluhannya, maksimal 5.000 karakter.',
+        $address === '' || mb_strlen($address) > 500 =>
+            'Tulis alamat lengkapnya, maksimal 500 karakter.',
+        $area === '' || mb_strlen($area) > 120 => 'Pilih dulu area layanannya.',
+        $requestedAt === null => 'Pilih dulu hari dan jam kedatangan teknisi.',
+        new DateTimeImmutable($requestedAt) <= new DateTimeImmutable() =>
+            'Jadwal itu sudah lewat. Pilih waktu lain.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $category = $db->prepare(
         'SELECT base_fee, default_duration_minutes FROM service_categories
@@ -219,14 +235,14 @@ if ($action === 'create') {
     $category->execute([':id' => $categoryId]);
     $service = $category->fetch(PDO::FETCH_ASSOC);
     if (!$service) {
-        sendResponse('error', 'Jenis layanan tidak tersedia.', null, 404);
+        sendResponse('error', 'Layanan ini sedang tidak bisa dipesan. Pilih layanan lain.', null, 404);
     }
     $assetId = filter_var($input['asset_id'] ?? null, FILTER_VALIDATE_INT);
     if ($assetId !== false && $assetId !== null && $assetId > 0) {
         $assetCheck = $db->prepare('SELECT id FROM customer_assets WHERE id = :id AND customer_id = :customer_id');
         $assetCheck->execute([':id' => $assetId, ':customer_id' => $user['id']]);
         if ($assetCheck->fetchColumn() === false) {
-            sendResponse('error', 'Aset pelanggan tidak ditemukan.', null, 404);
+            sendResponse('error', 'Perangkat ini sudah tidak ada di daftar Anda. Pilih yang lain.', null, 404);
         }
     } else {
         $assetId = null;
@@ -239,7 +255,7 @@ if ($action === 'create') {
         $voucherErr = null;
         $validated = serfixValidateVoucher($db, $voucherCodeInput, $baseFee, $voucherErr);
         if ($validated === null) {
-            sendResponse('error', $voucherErr ?? 'Kode voucher tidak valid.', null, 400);
+            sendResponse('error', $voucherErr ?? 'Voucher ini tidak bisa dipakai.', null, 400);
         }
         $voucherRow = $validated['voucher'];
         $discountAmount = $validated['discount'];
@@ -255,7 +271,7 @@ if ($action === 'create') {
             $locked = $lockedVoucher->fetch(PDO::FETCH_ASSOC);
             if (!$locked || ($locked['usage_limit'] !== null && (int)$locked['used_count'] >= (int)$locked['usage_limit'])) {
                 $db->rollBack();
-                sendResponse('error', 'Kuota voucher sudah habis.', null, 409);
+                sendResponse('error', 'Voucher ini sudah habis dipakai.', null, 409);
             }
         }
         $stmt = $db->prepare(
@@ -293,9 +309,11 @@ if ($action === 'create') {
             $db->prepare('UPDATE promo_vouchers SET used_count = used_count + 1 WHERE id = :id')
                ->execute([':id' => (int)$voucherRow['id']]);
         }
-        request_add_event($db, $id, $user['id'], 'requested', 'Pengajuan servis dibuat.');
-        notifyUsers($db, staffUserIds($db), $id, 'Pengajuan servis baru',
-            sprintf('#%d %s di %s menunggu penugasan teknisi.', $id, $deviceName, $area), 'request');
+        request_add_event($db, $id, $user['id'], 'requested',
+            sprintf('Pesanan dibuat untuk %s.', formatSchedule($requestedAt)));
+        notifyUsers($db, staffUserIds($db), $id, 'Pesanan baru',
+            sprintf('Pesanan #%d: %s di %s, %s. Belum ada teknisinya.', $id, $deviceName, $area,
+                formatSchedule($requestedAt)), 'request');
         $db->commit();
         sendResponse('success', 'Pengajuan servis berhasil dibuat.', ['id' => $id], 201);
     } catch (Throwable $exception) {
@@ -303,24 +321,30 @@ if ($action === 'create') {
             $db->rollBack();
         }
         error_log('SerFix request create: ' . $exception->getMessage());
-        sendResponse('error', 'Pengajuan servis gagal disimpan.', null, 500);
+        sendResponse('error', 'Pesanan Anda belum tersimpan. Coba kirim lagi.', null, 500);
     }
 }
 
 $requestId = filter_var($input['request_id'] ?? null, FILTER_VALIDATE_INT);
 if ($requestId === false || $requestId === null || $requestId < 1) {
-    sendResponse('error', 'ID pengajuan tidak valid.', null, 400);
+    sendResponse('error', 'Pesanan ini tidak ditemukan.', null, 400);
 }
 
 if ($action === 'assign') {
     if ($user['role'] !== 'admin') {
-        sendResponse('error', 'Hanya admin yang dapat menugaskan teknisi.', null, 403);
+        sendResponse('error', 'Hanya admin yang bisa menugaskan teknisi.', null, 403);
     }
     $technicianId = filter_var($input['technician_id'] ?? null, FILTER_VALIDATE_INT);
     $scheduledAt = request_datetime($input['scheduled_at'] ?? null);
-    if ($technicianId === false || $technicianId === null || $scheduledAt === null ||
-        new DateTimeImmutable($scheduledAt) <= new DateTimeImmutable()) {
-        sendResponse('error', 'Teknisi dan jadwal mendatang wajib dipilih.', null, 400);
+    $problem = match (true) {
+        !$technicianId => 'Pilih dulu teknisinya.',
+        $scheduledAt === null => 'Pilih dulu hari dan jam kedatangan teknisi.',
+        new DateTimeImmutable($scheduledAt) <= new DateTimeImmutable() =>
+            'Jadwal itu sudah lewat. Pilih waktu lain.',
+        default => null,
+    };
+    if ($problem !== null) {
+        sendResponse('error', $problem, null, 400);
     }
     $db->beginTransaction();
     try {
@@ -331,10 +355,10 @@ if ($action === 'assign') {
         $request = $requestStmt->fetch(PDO::FETCH_ASSOC);
         if (!$request || $request['status'] !== 'requested') {
             $db->rollBack();
-            sendResponse('error', 'Pengajuan tidak ditemukan atau sudah ditugaskan.', null, 409);
+            sendResponse('error', 'Pesanan ini sudah punya teknisi atau sudah dibatalkan. Muat ulang daftarnya.', null, 409);
         }
         $technicianStmt = $db->prepare(
-            'SELECT tp.service_area FROM technician_profiles tp
+            'SELECT u.name FROM technician_profiles tp
              JOIN users u ON u.id = tp.user_id
              JOIN technician_skills ts ON ts.technician_id = tp.user_id
              WHERE tp.user_id = :technician_id AND u.role = "technician"
@@ -347,9 +371,10 @@ if ($action === 'assign') {
             ':category_id' => $request['category_id'],
             ':area' => $request['service_area'],
         ]);
-        if (!$technicianStmt->fetch(PDO::FETCH_ASSOC)) {
+        $technicianName = $technicianStmt->fetchColumn();
+        if ($technicianName === false) {
             $db->rollBack();
-            sendResponse('error', 'Teknisi tidak aktif, tidak sesuai keahlian, atau tidak melayani area ini.', null, 409);
+            sendResponse('error', 'Teknisi ini sedang tidak aktif, atau area dan keahliannya tidak cocok dengan pesanan.', null, 409);
         }
         $conflictStmt = $db->prepare(
             'SELECT id FROM service_requests
@@ -367,7 +392,8 @@ if ($action === 'assign') {
         ]);
         if ($conflictStmt->fetchColumn() !== false) {
             $db->rollBack();
-            sendResponse('error', 'Jadwal teknisi berbenturan dengan work order lain.', null, 409);
+            sendResponse('error', sprintf('%s sudah punya pekerjaan lain di jam itu. Pilih jam atau teknisi lain.',
+                $technicianName), null, 409);
         }
         $update = $db->prepare(
             'UPDATE service_requests SET technician_id = :technician_id,
@@ -378,17 +404,19 @@ if ($action === 'assign') {
             ':requested_at' => $scheduledAt,
             ':id' => $requestId,
         ]);
-        request_add_event($db, $requestId, $user['id'], 'assigned', 'Teknisi ditugaskan dan jadwal dikonfirmasi.');
+        $schedule = formatSchedule($scheduledAt);
+        request_add_event($db, $requestId, $user['id'], 'assigned',
+            sprintf('%s ditugaskan untuk %s.', $technicianName, $schedule));
         request_add_notification(
             $db,
             (int)$request['customer_id'],
             $requestId,
-            'Teknisi ditugaskan',
-            'Jadwal servis Anda telah dikonfirmasi. Pantau teknisi dari halaman layanan.'
+            'Teknisi sudah ditugaskan',
+            sprintf('%s dijadwalkan datang %s untuk pesanan #%d.', $technicianName, $schedule, $requestId)
         );
-        notifyUsers($db, [$technicianId], $requestId, 'Tugas servis baru',
-            sprintf('#%d %s dijadwalkan %s.', $requestId, (string)$request['device_name'],
-                date('d/m/Y H:i', strtotime($scheduledAt))), 'request');
+        notifyUsers($db, [$technicianId], $requestId, 'Tugas baru',
+            sprintf('Pesanan #%d: %s di %s, %s.', $requestId, (string)$request['device_name'],
+                (string)$request['service_area'], $schedule), 'request');
         $db->commit();
         sendResponse('success', 'Teknisi berhasil ditugaskan.', null);
     } catch (Throwable $exception) {
@@ -396,13 +424,13 @@ if ($action === 'assign') {
             $db->rollBack();
         }
         error_log('SerFix request assignment: ' . $exception->getMessage());
-        sendResponse('error', 'Penugasan teknisi gagal diproses.', null, 500);
+        sendResponse('error', 'Teknisinya belum tersimpan. Coba tugaskan lagi.', null, 500);
     }
 }
 
 if ($action === 'approve_estimate') {
     if ($user['role'] !== 'customer') {
-        sendResponse('error', 'Persetujuan estimasi hanya dapat dilakukan pelanggan.', null, 403);
+        sendResponse('error', 'Hanya pelanggan yang bisa menyetujui biayanya.', null, 403);
     }
     $stmt = $db->prepare(
         'UPDATE service_requests SET status = "assigned", estimate_approved_at = NOW()
@@ -412,19 +440,23 @@ if ($action === 'approve_estimate') {
     );
     $stmt->execute([':id' => $requestId, ':customer_id' => $user['id']]);
     if (!$stmt->rowCount()) {
-        sendResponse('error', 'Estimasi tidak ditemukan atau tidak menunggu persetujuan.', null, 409);
+        sendResponse('error', 'Tidak ada biaya yang menunggu persetujuan Anda. Muat ulang pesanannya.', null, 409);
     }
-    request_add_event($db, $requestId, $user['id'], 'estimate_approved', 'Pelanggan menyetujui estimasi biaya.');
+    $estimate = $db->prepare('SELECT estimate_amount FROM service_requests WHERE id = :id');
+    $estimate->execute([':id' => $requestId]);
+    $approvedAmount = formatRupiah((float)$estimate->fetchColumn());
+    request_add_event($db, $requestId, $user['id'], 'estimate_approved',
+        sprintf('Pelanggan menyetujui biaya %s.', $approvedAmount));
     notifyUsers($db, [requestParticipantIds($db, $requestId)['technician']], $requestId,
-        'Estimasi disetujui', sprintf('Pelanggan menyetujui estimasi #%d. Pekerjaan dapat dimulai.', $requestId),
-        'estimate');
+        'Biaya disetujui', sprintf('Pelanggan menyetujui %s untuk pesanan #%d. Pekerjaan bisa dimulai.',
+            $approvedAmount, $requestId), 'estimate');
     sendResponse('success', 'Estimasi biaya disetujui.', null);
 }
 
 if ($action === 'cancel') {
     $where = $user['role'] === 'customer' ? ' AND customer_id = :user_id' : '';
     if (!in_array($user['role'], ['customer', 'admin'], true)) {
-        sendResponse('error', 'Anda tidak dapat membatalkan pengajuan ini.', null, 403);
+        sendResponse('error', 'Akun Anda tidak bisa membatalkan pesanan ini.', null, 403);
     }
     $db->beginTransaction();
     try {
@@ -439,7 +471,7 @@ if ($action === 'cancel') {
         $request->execute($params);
         if ($request->fetchColumn() === false) {
             $db->rollBack();
-            sendResponse('error', 'Pengajuan tidak dapat dibatalkan pada status saat ini.', null, 409);
+            sendResponse('error', 'Pesanan ini tidak bisa dibatalkan lagi karena sedang dikerjakan, sudah selesai, atau sudah batal.', null, 409);
         }
         $workOrder = $db->prepare(
             'SELECT id FROM work_orders WHERE service_request_id = :request_id'
@@ -462,10 +494,12 @@ if ($action === 'cancel') {
         }
         $db->prepare('UPDATE service_requests SET status = "cancelled" WHERE id = :id')
             ->execute([':id' => $requestId]);
-        request_add_event($db, $requestId, $user['id'], 'cancelled', 'Pengajuan servis dibatalkan.');
+        $cancelledBy = $user['role'] === 'customer' ? 'pelanggan' : 'admin';
+        request_add_event($db, $requestId, $user['id'], 'cancelled',
+            sprintf('Pesanan dibatalkan oleh %s.', $cancelledBy));
         $participants = requestParticipantIds($db, $requestId);
         notifyUsers($db, [$participants['customer'], $participants['technician']], $requestId,
-            'Servis dibatalkan', sprintf('Pengajuan servis #%d telah dibatalkan.', $requestId),
+            'Pesanan dibatalkan', sprintf('Pesanan #%d dibatalkan oleh %s.', $requestId, $cancelledBy),
             'request', (int)$user['id']);
         $db->commit();
         sendResponse('success', 'Pengajuan servis dibatalkan.', null);
@@ -474,7 +508,7 @@ if ($action === 'cancel') {
             $db->rollBack();
         }
         error_log('SerFix request cancellation: ' . $exception->getMessage());
-        sendResponse('error', 'Pembatalan pengajuan gagal.', null, 500);
+        sendResponse('error', 'Pesanan ini belum dibatalkan. Coba lagi.', null, 500);
     }
 }
 
