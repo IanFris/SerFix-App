@@ -15,7 +15,7 @@ Penugasan memeriksa area layanan, keahlian teknisi, ketersediaan, dan tumpang ti
 ## Struktur proyek
 
 ```text
-database/schema.sql   Skema MySQL dan katalog layanan awal
+database/schema.sql   Semua tabel MySQL dan data awal (cukup impor berkas ini)
 api/                  REST API PHP, autentikasi, dan panel operasional admin
 frontend/             Aplikasi mobile Flutter
 ```
@@ -25,22 +25,15 @@ frontend/             Aplikasi mobile Flutter
 1. Pasang lingkungan PHP dengan ekstensi PDO MySQL, Apache, dan MySQL (misalnya Laragon).
 2. Salin proyek ke direktori web sebagai `serfix` (contoh Laragon: `C:\laragon\www\serfix`).
 3. Bila konfigurasi MySQL lokal bukan `localhost`, `serfix_db`, `root`, dan kata sandi kosong, salin `api/config/.env.example` menjadi `api/config/.env` lalu isi `SERFIX_DB_*`. File `.env` tidak ikut di-commit.
-4. Impor `database/schema.sql` melalui phpMyAdmin atau MySQL CLI. Skema membuat database `serfix_db`, seluruh tabel, dan katalog layanan/sparepart awal. Impor ini **tidak** mengonversi atau menghapus data AutoLog.
-5. Impor migrasi `database/migrations/001_user_sessions.sql` dan `database/migrations/002_serfix_additional_features.sql` secara berurutan agar tabel sesi serta fitur chat, lokasi, lampiran, notifikasi, dan ulasan tersedia.
-6. Untuk fitur lanjutan, impor `database/migrations/003_serfix_ten_features.sql`. Migrasi ini menambahkan perangkat push, aset pelanggan, usulan penjadwalan ulang, transaksi payment gateway, antrean sinkronisasi offline, serta indeks pendukung laporan dan pencarian.
-7. Impor `database/migrations/004_serfix_security_inventory_areas.sql` untuk OTP/reset password, area layanan, dan transaksi riwayat stok.
-8. Impor `database/migrations/005_serfix_production_features.sql` untuk profil dan alamat pelanggan, voucher/referral/loyalty, langganan perawatan, pembatalan/refund, rute dan absensi teknisi, shift, permission, audit, backup, serta rate-limit login.
-9. Impor `database/migrations/006_serfix_rate_limits.sql` untuk rate limit registrasi, OTP reset password, dan pembuatan pembayaran.
-10. Impor `database/migrations/007_serfix_realtime_notifications.sql` untuk kategori notifikasi dan indeks sinkronisasi real-time.
-11. Impor `database/migrations/008_serfix_feature_integrations.sql` untuk menautkan aset pelanggan dan kode voucher/diskon pada pengajuan servis.
-12. Buat login untuk panel web admin dari terminal di folder proyek:
+4. Impor `database/schema.sql` lewat phpMyAdmin, HeidiSQL, atau MySQL CLI. Cukup satu berkas ini: database `serfix_db`, semua tabel, serta katalog layanan dan sparepart awal langsung dibuat. Folder `database/migrations/` tidak perlu diimpor. Cara impor dan cara memperbarui database lama ada di [database/README.md](database/README.md).
+5. Buat login untuk panel web admin dari terminal di folder proyek:
 
    ```powershell
    php api\admin\create_admin.php
    ```
 
    Skrip meminta email dan kata sandi admin (minimal 12 karakter). Buka `http://localhost/serfix/api/admin/` dan masuk dengan kredensial itu. Dari panel, buat akun staf dengan peran **Admin**, **Manajer**, atau **Teknisi**. Setelah itu, masuk ke aplikasi mobile melalui halaman **Masuk** menggunakan email dan kata sandi akun staf tersebut. Pendaftaran publik di aplikasi hanya membuat akun pelanggan.
-12. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
+6. Aplikasi memakai endpoint `/serfix/api`; jika nama folder atau host berbeda, ubah Base URL pada halaman login atau **Pengaturan** setelah masuk.
 
 Akun admin awal yang dibuat oleh skrip hanya digunakan untuk masuk ke panel web. Sesi panel terpisah dari autentikasi aplikasi mobile; untuk memakai aplikasi sebagai admin, manajer, atau teknisi, buat akun staf dengan peran yang sesuai dari panel, lalu masuk ke aplikasi menggunakan akun staf itu.
 

@@ -1,13 +1,13 @@
 <?php
 // ====================================================================
 // SerFix Backend - Rate limiter berbasis database (sliding window)
-// Memerlukan tabel api_rate_limits (migrasi 006).
+// Memerlukan tabel api_rate_limits (lihat database/schema.sql).
 // ====================================================================
 
 /**
  * Menolak request dengan HTTP 429 bila `$bucket` sudah mencapai `$maxHits`
  * dalam `$windowSeconds` terakhir. Setiap panggilan dihitung sebagai satu hit.
- * Bila tabel belum ada (migrasi belum diimpor) limiter dilewati dan dicatat.
+ * Bila tabelnya belum ada, limiter dilewati dan dicatat di log.
  */
 function enforceRateLimit(PDO $db, string $bucket, int $maxHits, int $windowSeconds,
                           string $message = 'Terlalu banyak percobaan. Coba beberapa menit lagi.'): void {
