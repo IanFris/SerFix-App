@@ -81,8 +81,9 @@ class AccountPage extends StatelessWidget {
           _MenuCard(items: [
             const _MenuItem(
               icon: Icons.event_busy_outlined,
-              title: 'Pembatalan dan pengembalian dana',
-              subtitle: 'Jawab permintaan batal dari pelanggan',
+              title: 'Pembatalan pesanan',
+              subtitle: 'Jawab permintaan batal dan catat dana yang '
+                  'dikembalikan',
               page: AdminCancellationsRefundsPage.new,
             ),
             const _MenuItem(

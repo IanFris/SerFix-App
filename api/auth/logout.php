@@ -15,7 +15,7 @@ try {
     $stmt->execute([':token_hash' => hash('sha256', $token)]);
 } catch (PDOException $exception) {
     error_log($exception->getMessage());
-    sendResponse("error", "Logout gagal. Silakan coba kembali.", null, 500);
+    sendResponse("error", "Anda belum keluar dari akun. Coba lagi.", null, 500);
 }
 
 sendResponse("success", "Logout berhasil.");

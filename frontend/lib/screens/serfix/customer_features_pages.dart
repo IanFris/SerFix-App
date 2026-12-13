@@ -292,6 +292,7 @@ class _AddressDialogState extends State<_AddressDialog> {
         else
           DropdownButtonFormField<String>(
             isExpanded: true,
+            style: Theme.of(context).textTheme.bodyLarge,
             initialValue: _areas.contains(_area.text) ? _area.text : null,
             decoration: const InputDecoration(
               labelText: 'Area (opsional)',
@@ -521,13 +522,13 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage>
     Text(
       vouchers.isEmpty
           ? 'Belum ada voucher yang berlaku sekarang.'
-          : 'Salin kodenya, lalu masukkan di langkah terakhir saat '
-                'memesan servis.',
+          : 'Pakai di langkah terakhir saat memesan servis.',
       style: Theme.of(context).textTheme.bodyMedium,
     ),
     if (vouchers.isNotEmpty) const SizedBox(height: AppSpacing.x2),
     for (final voucher in vouchers)
       Card(
+        margin: const EdgeInsets.only(bottom: AppSpacing.x2),
         child: ListTile(
           leading: const Icon(Icons.local_offer_outlined),
           title: Text(voucher.code),
@@ -589,8 +590,14 @@ class _CustomerRewardsPageState extends State<CustomerRewardsPage>
             ),
             if (friends > 0)
               Text(
-                'Sudah dipakai $friends teman, $rewarded di antaranya sudah '
-                'menghasilkan poin.',
+                rewarded == 0
+                    ? 'Sudah dipakai $friends teman. Poinnya masuk setelah '
+                        'servis mereka lunas.'
+                    : rewarded == friends
+                        ? 'Sudah dipakai $friends teman, dan semua poinnya '
+                            'sudah masuk.'
+                        : 'Sudah dipakai $friends teman. Poin dari $rewarded '
+                            'teman sudah masuk.',
                 style: theme.textTheme.bodySmall,
               ),
             const SizedBox(height: AppSpacing.x2),
@@ -820,6 +827,7 @@ class _PlanDialogState extends State<_PlanDialog> {
       ),
       DropdownButtonFormField<String>(
         isExpanded: true,
+        style: Theme.of(context).textTheme.bodyLarge,
         initialValue: _plan,
         decoration: InputDecoration(
           labelText: 'Seberapa sering',
@@ -834,6 +842,7 @@ class _PlanDialogState extends State<_PlanDialog> {
       if (widget.assets.isNotEmpty)
         DropdownButtonFormField<int?>(
           isExpanded: true,
+          style: Theme.of(context).textTheme.bodyLarge,
           initialValue: _assetId,
           decoration: const InputDecoration(labelText: 'Perangkat'),
           items: [
@@ -1033,6 +1042,7 @@ class _VoucherDialogState extends State<_VoucherDialog> {
         ),
         DropdownButtonFormField<String>(
           isExpanded: true,
+          style: Theme.of(context).textTheme.bodyLarge,
           initialValue: _type,
           decoration: const InputDecoration(labelText: 'Bentuk potongan'),
           items: const [
@@ -1053,6 +1063,7 @@ class _VoucherDialogState extends State<_VoucherDialog> {
           controller: _minimum,
           label: 'Harga layanan minimal',
           prefix: 'Rp ',
+          helper: 'Kosongkan kalau berlaku untuk semua layanan.',
           optional: true,
         ),
         FormNumberField(

@@ -144,7 +144,7 @@ class _AdminCancellationsRefundsPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const SerfixAppBar(title: 'Pembatalan dan pengembalian dana'),
+    appBar: const SerfixAppBar(title: 'Pembatalan pesanan'),
     body: pageBody(
       failedTitle: 'Permintaan batal belum bisa dimuat',
       builder: (data) => ListView(
@@ -737,6 +737,7 @@ class _TechnicianField extends StatelessWidget {
   Widget build(BuildContext context) =>
       DropdownButtonFormField<SerfixTechnician>(
         isExpanded: true,
+        style: Theme.of(context).textTheme.bodyLarge,
         decoration: const InputDecoration(labelText: 'Teknisi'),
         items: [
           for (final technician in technicians)
@@ -938,7 +939,8 @@ class _RouteDialogState extends State<_RouteDialog> {
       ),
       FormTextField(
         controller: _distance,
-        label: 'Perkiraan jarak dalam km',
+        label: 'Perkiraan jarak',
+        suffix: 'km',
         optional: true,
         maxLength: 8,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1079,10 +1081,11 @@ class _AdminAuditReportsPageState extends State<AdminAuditReportsPage>
                       title: item.createdAt == null
                           ? 'Cadangan'
                           : formatDateTime(item.createdAt!),
-                      subtitle: joinFacts([
+                      subtitle: [
                         backupStatusLabel(item.status),
-                        item.filePath.split('/').last,
-                      ]),
+                        if (item.filePath.isNotEmpty)
+                          item.filePath.split('/').last,
+                      ].join('\n'),
                     ),
                 ],
               ),
@@ -1228,7 +1231,7 @@ class _AdminCatalogPageState extends State<AdminCatalogPage>
           'Mulai ${formatRupiah(item.baseFee)}',
           formatServiceDuration(item.durationMinutes),
           item.warrantyMonths > 0
-              ? 'garansi ${item.warrantyMonths} bulan'
+              ? 'garansi ${item.warrantyMonths} bulan'
               : 'tanpa garansi',
           if (!item.isActive) 'tidak tampil ke pelanggan',
         ]),

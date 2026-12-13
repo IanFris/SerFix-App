@@ -58,7 +58,8 @@ void main() {
     await tester.tap(find.text('Lewati'));
     await tester.pump();
 
-    expect(find.textContaining('Onboarding belum tersimpan'), findsOneWidget);
+    expect(find.text('Belum bisa dilanjutkan. Coba tekan sekali lagi.'),
+        findsOneWidget);
     final skip =
         tester.widget<TextButton>(find.widgetWithText(TextButton, 'Lewati'));
     expect(skip.onPressed, isNotNull);

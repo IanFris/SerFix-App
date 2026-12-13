@@ -5,6 +5,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../sub_pages.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/serfix_common.dart';
 
 /// Tab Bantuan pelanggan: jalan pintas saat ada masalah + FAQ yang
@@ -50,9 +51,11 @@ class HelpPage extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.chat_bubble_outline),
                 title: const Text('Chat dengan teknisi'),
-                subtitle: Text(chats == 0
-                    ? 'Muncul setelah Anda memesan servis'
-                    : 'Untuk $chats pesanan Anda'),
+                subtitle: Text(!provider.hasLoaded
+                    ? notLoadedText(provider)
+                    : chats == 0
+                        ? 'Muncul setelah Anda memesan servis'
+                        : 'Untuk $chats pesanan Anda'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => openConversations(context),
               ),
@@ -60,9 +63,11 @@ class HelpPage extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.verified_user_outlined),
                 title: const Text('Garansi'),
-                subtitle: Text(activeWarranties == 0
-                    ? 'Belum ada garansi yang berlaku'
-                    : '$activeWarranties garansi masih berlaku'),
+                subtitle: Text(!provider.hasSynced
+                    ? notLoadedText(provider)
+                    : activeWarranties == 0
+                        ? 'Belum ada garansi yang berlaku'
+                        : '$activeWarranties garansi masih berlaku'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => openWarranties(context),
               ),

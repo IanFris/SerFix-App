@@ -32,7 +32,7 @@ class ApiService {
       'Server SerFix lama tidak menjawab. Periksa internet Anda, lalu coba '
       'lagi.';
   static const unreadableMessage =
-      'Jawaban dari server SerFix tidak terbaca. Coba lagi beberapa saat lagi.';
+      'Jawaban dari server SerFix tidak terbaca. Coba beberapa saat lagi.';
   static const _sessionEndedMessage =
       'Sesi Anda sudah berakhir. Silakan masuk lagi.';
 
@@ -49,7 +49,7 @@ class ApiService {
         413 => 'Ukuran berkas terlalu besar untuk dikirim.',
         429 => 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.',
         >= 500 =>
-          'Server SerFix sedang bermasalah. Coba lagi beberapa menit lagi.',
+          'Server SerFix sedang bermasalah. Coba beberapa menit lagi.',
         _ => unreadableMessage,
       };
 

@@ -114,6 +114,10 @@ class SerfixProvider extends ChangeNotifier {
 
   DateTime? _lastSyncedAt;
 
+  bool _hasLoaded = false;
+
+  bool _hasSynced = false;
+
   final _incoming = StreamController<List<SerfixNotification>>.broadcast();
 
   bool _disposed = false;
@@ -176,6 +180,15 @@ class SerfixProvider extends ChangeNotifier {
 
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
+  /// Data yang ikut disimpan di HP (pesanan, layanan, ringkasan, perangkat,
+  /// notifikasi, hasil kerja teknisi) sudah terisi. Selama false, daftar yang
+  /// kosong berarti "belum termuat", bukan "tidak ada".
+  bool get hasLoaded => _hasLoaded;
+
+  /// Seperti [hasLoaded], untuk data yang hanya ada di server: garansi,
+  /// pembayaran, sparepart, dan staf.
+  bool get hasSynced => _hasSynced;
+
   /// Jumlah notifikasi belum dibaca (dari server bila tersedia).
   int get unreadCount =>
       _serverUnreadCount ?? _notifications.where((n) => !n.isRead).length;
@@ -193,6 +206,9 @@ class SerfixProvider extends ChangeNotifier {
 
   Future<void> load(User user) async {
     stopRealtime();
+    // Satu HP bisa dipakai beberapa akun. Data akun sebelumnya tidak boleh
+    // tampil di sini, termasuk saat pemuatan pertamanya gagal.
+    if (_user?.id != user.id) _clearData();
     _user = user;
     _requestPages = 1;
     _syncVersion = null;
@@ -209,20 +225,11 @@ class SerfixProvider extends ChangeNotifier {
 
   Future<void> refresh({bool silent = false}) async {
     if (_user == null || _user!.isGuest) {
-      _categories = [];
-      _requests = [];
-      _hasMoreRequests = false;
-      _technicians = [];
-      _parts = [];
-      _warranties = [];
-      _payments = [];
-      _staff = [];
-      _notifications = [];
-      _assets = [];
-      _technicianReport = [];
-      _summary = DashboardSummary.empty;
+      _clearData();
+      // Tamu memang belum punya data, jadi daftar kosongnya sudah benar.
+      _hasLoaded = true;
+      _hasSynced = true;
       _errorMessage = null;
-      _serverUnreadCount = null;
       _notify();
       return;
     }
@@ -231,6 +238,7 @@ class SerfixProvider extends ChangeNotifier {
       _errorMessage = null;
       _notify();
     }
+    final userId = _user!.id;
     try {
       final isStaffManager =
           role == SerfixRole.admin || role == SerfixRole.manager;
@@ -280,6 +288,8 @@ class SerfixProvider extends ChangeNotifier {
         technicianReportFuture,
         assetsFuture,
       ]);
+      // Akunnya berganti selagi menunggu: jawaban ini milik akun sebelumnya.
+      if (_user?.id != userId) return;
       // Terapkan sekaligus agar UI tidak menampilkan data setengah diperbarui.
       _categories = await categoriesFuture;
       _requests = await requestsFuture;
@@ -293,6 +303,8 @@ class SerfixProvider extends ChangeNotifier {
       _staff = await staffFuture;
       _technicianReport = await technicianReportFuture;
       _assets = await assetsFuture;
+      _hasLoaded = true;
+      _hasSynced = true;
       _errorMessage = null;
       _sessionExpired = false;
       _lastSyncedAt = DateTime.now();
@@ -301,6 +313,7 @@ class SerfixProvider extends ChangeNotifier {
     } catch (error) {
       // Refresh di latar belakang yang gagal tidak mengganti data yang tampil.
       if (silent) rethrow;
+      if (_user?.id != userId) return;
       _sessionExpired = error is ApiException && error.statusCode == 401;
       _errorMessage =
           _refreshErrorMessage(error, showingSaved: await _restoreCache());
@@ -308,6 +321,25 @@ class SerfixProvider extends ChangeNotifier {
       if (!silent) _isLoading = false;
       _notify();
     }
+  }
+
+  void _clearData() {
+    _categories = [];
+    _requests = [];
+    _hasMoreRequests = false;
+    _technicians = [];
+    _parts = [];
+    _warranties = [];
+    _payments = [];
+    _staff = [];
+    _notifications = [];
+    _assets = [];
+    _technicianReport = [];
+    _summary = DashboardSummary.empty;
+    _serverUnreadCount = null;
+    _lastSyncedAt = null;
+    _hasLoaded = false;
+    _hasSynced = false;
   }
 
   /// "Offline" hanya disebut bila koneksinya memang gagal; penolakan dari
@@ -323,6 +355,7 @@ class SerfixProvider extends ChangeNotifier {
   }
 
   Future<void> _saveCache() => SessionService.saveSerfixCache({
+        'user_id': _user?.id,
         'requests': _requests.map((item) => item.toJson()).toList(),
         'categories': _categories.map((item) => item.toJson()).toList(),
         'summary': _summary.toJson(),
@@ -331,10 +364,11 @@ class SerfixProvider extends ChangeNotifier {
         'technicianReport': _technicianReport.map((t) => t.toJson()).toList(),
       });
 
-  /// Memuat data terakhir dari cache offline; false bila cache kosong.
+  /// Memuat data terakhir dari cache offline; false bila cache kosong atau
+  /// milik akun lain.
   Future<bool> _restoreCache() async {
     final cached = await SessionService.getSerfixCache();
-    if (cached == null) return false;
+    if (cached == null || cached['user_id'] != _user?.id) return false;
     _requests = jsonList(cached['requests'], SerfixRequest.fromJson);
     // Halaman berikutnya tidak bisa dimuat tanpa koneksi.
     _hasMoreRequests = false;
@@ -348,6 +382,7 @@ class SerfixProvider extends ChangeNotifier {
     _assets = jsonList(cached['assets'], CustomerAsset.fromJson);
     _technicianReport =
         jsonList(cached['technicianReport'], TechnicianPerformance.fromJson);
+    _hasLoaded = true;
     return true;
   }
 

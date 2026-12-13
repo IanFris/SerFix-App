@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
+import '../widgets/form_dialog.dart';
+import '../widgets/not_loaded.dart';
 
 /// Catatan teknisi untuk satu pesanan: hasil pemeriksaan, yang dikerjakan,
 /// dan sparepart yang dipakai. Server menghitung ulang biayanya dari sini.
@@ -24,6 +26,9 @@ class _WorkOrderDialogState extends State<WorkOrderDialog> {
   late final TextEditingController _notes;
   final Map<int, int> _selected = {};
   bool _saving = false;
+
+  /// Sudah mencoba menyimpan: kolom wajib yang kosong ditandai.
+  bool _checked = false;
 
   @override
   void initState() {
@@ -50,26 +55,29 @@ class _WorkOrderDialogState extends State<WorkOrderDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final parts = context.watch<SerfixProvider>().parts;
+    final provider = context.watch<SerfixProvider>();
+    final parts = provider.parts;
     return AlertDialog(
       title: Text('Catatan pekerjaan #${widget.request.id}'),
       content: SizedBox(
-        width: 480,
+        width: dialogFieldWidth,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _input(_diagnosis, 'Hasil pemeriksaan',
-                  hint: 'Contoh: kapasitor kipas lemah'),
+                  hint: 'Contoh: kapasitor kipas lemah', required: true),
               _input(_description, 'Yang dikerjakan',
-                  hint: 'Contoh: ganti kapasitor, cuci filter'),
+                  hint: 'Contoh: ganti kapasitor, cuci filter', required: true),
               _input(_notes, 'Catatan lain (opsional)'),
               const SizedBox(height: AppSpacing.x2),
               Text('Sparepart yang dipakai', style: theme.textTheme.titleSmall),
               const SizedBox(height: AppSpacing.x1),
               if (parts.isEmpty)
-                const Text('Belum ada sparepart di gudang.')
+                Text(provider.hasSynced
+                    ? 'Belum ada sparepart di gudang.'
+                    : notLoadedText(provider))
               else
                 for (final part in parts)
                   CheckboxListTile(
@@ -151,23 +159,30 @@ class _WorkOrderDialogState extends State<WorkOrderDialog> {
   }
 
   Widget _input(TextEditingController controller, String label,
-          {String? hint}) =>
+          {String? hint, bool required = false}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.x3),
-        child: TextField(
-          controller: controller,
-          minLines: 1,
-          maxLines: 3,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(labelText: label, hintText: hint),
+        child: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (_, value, __) => TextField(
+            controller: controller,
+            minLines: 1,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: hint,
+              errorText: required && _checked && value.text.trim().isEmpty
+                  ? '$label belum diisi'
+                  : null,
+            ),
+          ),
         ),
       );
 
   Future<void> _save() async {
+    setState(() => _checked = true);
     if (_diagnosis.text.trim().isEmpty || _description.text.trim().isEmpty) {
-      showSerfixMessage(
-          context, 'Isi dulu hasil pemeriksaan dan yang dikerjakan.',
-          error: true);
       return;
     }
     setState(() => _saving = true);
@@ -185,9 +200,9 @@ class _WorkOrderDialogState extends State<WorkOrderDialog> {
                 .toList(),
           );
       if (!mounted) return;
+      Navigator.pop(context);
       showSerfixMessage(
           context, 'Catatan pekerjaan #${widget.request.id} tersimpan.');
-      Navigator.pop(context);
     } catch (error) {
       if (mounted) showSerfixError(context, error);
     } finally {

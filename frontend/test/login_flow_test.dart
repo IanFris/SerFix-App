@@ -41,8 +41,7 @@ void main() {
 
   Future<void> fillAndSubmit(
       WidgetTester tester, String email, String password) async {
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'Alamat email'), email);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Email'), email);
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Password'), password);
     await tester.tap(find.text('Masuk'));
@@ -58,33 +57,36 @@ void main() {
       await tester.tap(find.text('Masuk'));
       await tester.pump();
 
-      expect(find.text('Email wajib diisi'), findsOneWidget);
-      expect(find.text('Password wajib diisi'), findsOneWidget);
+      expect(find.text('Email belum diisi'), findsOneWidget);
+      expect(find.text('Password belum diisi'), findsOneWidget);
       expect(server.posts, isEmpty);
       expect(auth.isAuthenticated, isFalse);
     }, () => server.client);
   });
 
-  testWidgets('invalid email and short password are rejected locally',
+  testWidgets('an incomplete email is caught before anything is sent',
       (tester) async {
     await http.runWithClient(() async {
       await pumpLogin(tester);
       await fillAndSubmit(tester, 'rina-at-contoh', '123');
 
-      expect(find.text('Format email tidak valid'), findsOneWidget);
-      expect(find.text('Password minimal 6 karakter'), findsOneWidget);
+      expect(find.text('Tulis email lengkap, misalnya nama@email.com'),
+          findsOneWidget);
+      expect(find.textContaining('minimal'), findsNothing,
+          reason: 'panjang password tidak dinilai saat masuk');
       expect(server.posts, isEmpty);
     }, () => server.client);
   });
 
   testWidgets('server rejection is shown in a snackbar', (tester) async {
-    server.loginError = 'Email atau password salah.';
+    server.loginError = 'Email atau password salah. Coba cek lagi.';
     await http.runWithClient(() async {
       await pumpLogin(tester);
       await fillAndSubmit(tester, 'rina@contoh.id', 'rahasia123');
 
       expect(server.postsTo('/auth/login.php'), hasLength(1));
-      expect(find.text('Email atau password salah.'), findsOneWidget);
+      expect(find.text('Email atau password salah. Coba cek lagi.'),
+          findsOneWidget);
       expect(auth.isAuthenticated, isFalse);
       expect(auth.isLoading, isFalse);
     }, () => server.client);
@@ -124,7 +126,7 @@ void main() {
 
   testWidgets('2FA rejection reveals the field and the code is then sent',
       (tester) async {
-    server.loginError = 'Kode authenticator tidak valid.';
+    server.loginError = 'Masukkan 6 angka dari aplikasi authenticator Anda.';
     await http.runWithClient(() async {
       await pumpLogin(tester);
       await fillAndSubmit(tester, 'rina@contoh.id', 'rahasia123');

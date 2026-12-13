@@ -7,6 +7,7 @@ import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
 import '../status_labels.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/serfix_common.dart';
 import 'admin_actions.dart';
 
@@ -18,6 +19,7 @@ class TechnicianReportList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -26,7 +28,9 @@ class TechnicianReportList extends StatelessWidget {
           children: [
             const SectionHeading(title: 'Hasil kerja teknisi'),
             const SizedBox(height: AppSpacing.x1),
-            if (report.isEmpty)
+            if (!provider.hasLoaded)
+              Text(notLoadedText(provider))
+            else if (report.isEmpty)
               const Text('Belum ada teknisi.')
             else ...[
               Text(
@@ -94,6 +98,7 @@ class PaymentList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
     final pending = payments.where((payment) => payment.isPending).toList();
     return Card(
       child: Padding(
@@ -103,7 +108,9 @@ class PaymentList extends StatelessWidget {
           children: [
             const SectionHeading(title: 'Pembayaran yang perlu dicek'),
             const SizedBox(height: AppSpacing.x1),
-            if (pending.isEmpty)
+            if (!provider.hasSynced)
+              Text(notLoadedText(provider))
+            else if (pending.isEmpty)
               const Text('Tidak ada. Semua pembayaran sudah dicek.')
             else ...[
               Text(
@@ -155,6 +162,7 @@ class InventoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -164,7 +172,7 @@ class InventoryList extends StatelessWidget {
             Row(
               children: [
                 const Expanded(child: SectionHeading(title: 'Stok sparepart')),
-                if (canEdit) ...[
+                if (canEdit && provider.hasSynced) ...[
                   IconButton(
                     tooltip: 'Catatan keluar masuk stok',
                     onPressed: () => openStockTransactions(context),
@@ -178,7 +186,9 @@ class InventoryList extends StatelessWidget {
                 ],
               ],
             ),
-            if (parts.isEmpty)
+            if (!provider.hasSynced)
+              Text(notLoadedText(provider))
+            else if (parts.isEmpty)
               Text(canEdit
                   ? 'Belum ada sparepart. Tambahkan lewat tombol + di atas '
                       'supaya teknisi bisa mencatat pemakaiannya.'
@@ -227,6 +237,7 @@ class StaffList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<SerfixProvider>();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -236,13 +247,15 @@ class StaffList extends StatelessWidget {
             Row(
               children: [
                 const Expanded(child: SectionHeading(title: 'Akun staf')),
-                IconButton(
-                  tooltip: 'Buat akun staf',
-                  onPressed: () => showCreateStaffDialog(context, categories),
-                  icon: const Icon(Icons.person_add_alt_1),
-                ),
+                if (provider.hasSynced)
+                  IconButton(
+                    tooltip: 'Buat akun staf',
+                    onPressed: () => showCreateStaffDialog(context, categories),
+                    icon: const Icon(Icons.person_add_alt_1),
+                  ),
               ],
             ),
+            if (!provider.hasSynced) Text(notLoadedText(provider)),
             for (final member in staff) _tile(context, member),
             const SizedBox(height: AppSpacing.x1),
             Text(

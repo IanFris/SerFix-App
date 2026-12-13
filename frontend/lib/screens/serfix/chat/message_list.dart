@@ -11,6 +11,8 @@ import '../../../widgets/order_status.dart';
 import '../../../widgets/serfix_components.dart';
 import '../requests/booking/booking_schedule.dart' show formatSlotTime;
 import '../serfix_helpers.dart';
+import '../widgets/not_loaded.dart';
+import '../widgets/popup_notice.dart';
 
 class MessageList extends StatelessWidget {
   const MessageList({super.key, this.showHeading = true});
@@ -31,7 +33,9 @@ class MessageList extends StatelessWidget {
           const Text('Setiap pesanan punya chat sendiri.'),
           const SizedBox(height: 14),
         ],
-        if (requests.isEmpty)
+        if (!provider.hasLoaded)
+          NotLoadedYet(what: 'Chat', withRetry: !showHeading)
+        else if (requests.isEmpty)
           SerfixEmptyState(
             title: 'Belum ada chat',
             message: switch (provider.role) {
@@ -80,11 +84,11 @@ class MessageList extends StatelessWidget {
                               const SizedBox(height: AppSpacing.x1),
                               Text(
                                 joinFacts([
-                                  request.service,
+                                  _chatSubject(request),
                                   orderStatusOf(request, viewer: provider.role)
                                       .label,
                                 ]),
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
@@ -133,6 +137,11 @@ class MessageList extends StatelessWidget {
     );
   }
 }
+
+/// Nama perangkatnya, bukan layanannya: teknisi yang sama sering menangani
+/// beberapa "Servis AC", dan hanya perangkatnya yang membedakan.
+String _chatSubject(SerfixRequest request) =>
+    request.device.isEmpty ? request.service : request.device;
 
 class _ChatScreen extends StatefulWidget {
   const _ChatScreen({required this.request});
@@ -204,7 +213,14 @@ class _ChatScreenState extends State<_ChatScreen> {
       _messageController.clear();
     } catch (error) {
       // Tulisannya tetap ada di kolom, jadi bisa langsung dikirim ulang.
-      if (mounted) showSerfixError(context, error);
+      // Pesannya tampil di atas supaya kolom itu tidak tertutup.
+      if (mounted) {
+        showPopupNotice(
+          context,
+          'Pesan belum terkirim. ${friendlyError(error)}',
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -267,7 +283,8 @@ class _ChatScreenState extends State<_ChatScreen> {
                     style: theme.textTheme.titleSmall,
                   ),
                   Text(
-                    joinFacts([request.service, 'Pesanan #${request.id}']),
+                    joinFacts(
+                        [_chatSubject(request), 'Pesanan #${request.id}']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall,
@@ -282,7 +299,8 @@ class _ChatScreenState extends State<_ChatScreen> {
         top: false,
         child: Column(
           children: [
-            if (contact == null)
+            if (contact == null &&
+                request.status == ServiceRequestStatus.requested)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                     AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),

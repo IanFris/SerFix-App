@@ -37,7 +37,7 @@ if (strlen($password) < 6 || strlen($password) > 72) {
 
 $db = (new Database())->getConnection();
 enforceRateLimit($db, 'register:' . clientIp(), 5, 3600,
-    'Terlalu banyak pendaftaran dari jaringan ini. Coba lagi satu jam lagi.');
+    'Terlalu banyak pendaftaran dari jaringan ini. Coba satu jam lagi.');
 
 try {
     $checkStmt = $db->prepare("SELECT id FROM users WHERE email = :email LIMIT 1");
@@ -78,6 +78,6 @@ try {
         sendResponse("error", "Email ini sudah terdaftar. Silakan masuk, atau pakai email lain.", null, 409);
     }
     error_log($e->getMessage());
-    sendResponse("error", "Akun Anda belum tersimpan. Coba daftar lagi beberapa menit lagi.", null, 500);
+    sendResponse("error", "Akun Anda belum tersimpan. Coba beberapa menit lagi.", null, 500);
 }
 ?>

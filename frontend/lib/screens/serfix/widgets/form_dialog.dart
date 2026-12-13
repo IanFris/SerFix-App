@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_spacing.dart';
 
+/// Lebar isi dialog yang punya isian. Di HP dialognya selebar yang muat, di
+/// tablet berhenti di sini supaya kolomnya tidak melar.
+const dialogFieldWidth = 480.0;
+
 /// Dialog berisi beberapa isian.
 ///
 /// Tombol simpan memeriksa semua isian dulu. Yang kurang ditunjukkan di
@@ -41,17 +45,20 @@ class _FormDialogState extends State<FormDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text(widget.title),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < widget.children.length; i++) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.x3),
-              widget.children[i],
+      content: SizedBox(
+        width: dialogFieldWidth,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < widget.children.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppSpacing.x3),
+                widget.children[i],
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -86,6 +93,7 @@ class FormTextField extends StatelessWidget {
     required this.controller,
     required this.label,
     this.hint,
+    this.suffix,
     this.helper,
     this.optional = false,
     this.maxLength = 120,
@@ -98,6 +106,7 @@ class FormTextField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
   final String? hint;
+  final String? suffix;
   final String? helper;
   final bool optional;
   final int maxLength;
@@ -124,6 +133,7 @@ class FormTextField extends StatelessWidget {
         decoration: InputDecoration(
           labelText: optional ? '$label (opsional)' : label,
           hintText: hint,
+          suffixText: suffix,
           helperText: helper,
           helperMaxLines: 3,
           errorMaxLines: 3,
@@ -214,7 +224,7 @@ class FormPickerField extends StatelessWidget {
               errorMaxLines: 3,
               suffixIcon: Icon(icon, size: 18),
             ),
-            child: Text(text),
+            child: Text(text, style: Theme.of(context).textTheme.bodyLarge),
           ),
         ),
       );

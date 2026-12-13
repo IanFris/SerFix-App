@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:serfix/models/user.dart';
 import 'package:serfix/providers/serfix_provider.dart';
 import 'package:serfix/screens/serfix/requests/request_card.dart';
+import 'package:serfix/screens/serfix/serfix_helpers.dart';
 
 import 'support/fake_serfix_server.dart';
 
@@ -69,7 +70,7 @@ void main() {
     await tester.pump();
   }
 
-  Finder approveButton() => find.text('Setujui estimasi');
+  Finder approveButton() => find.text('Setujui ${formatRupiah(350000)}');
 
   testWidgets('customer approves the estimate', (tester) async {
     await http.runWithClient(() async {
@@ -85,14 +86,16 @@ void main() {
       // Data dimuat ulang: tombol hilang karena estimasi sudah disetujui.
       expect(provider.requests.single.estimateApproved, isTrue);
       expect(approveButton(), findsNothing);
-      expect(find.text('Perubahan berhasil disimpan.'), findsOneWidget);
+      expect(find.text('Biaya disetujui. Teknisi datang sesuai jadwal.'),
+          findsOneWidget);
     }, () => server.client);
   });
 
   testWidgets('a rejected approval keeps the button and shows the reason',
       (tester) async {
     server.actionErrors['approve_estimate'] =
-        'Estimasi sudah berubah, muat ulang pesanan.';
+        'Tidak ada biaya yang menunggu persetujuan Anda. Muat ulang '
+        'pesanannya.';
     await http.runWithClient(() async {
       await pumpRequests(tester, 'customer');
 
@@ -100,8 +103,8 @@ void main() {
       await tester.tap(approveButton());
       await settleRequests(tester);
 
-      expect(find.text('Estimasi sudah berubah, muat ulang pesanan.'),
-          findsOneWidget);
+      expect(
+          find.text(server.actionErrors['approve_estimate']!), findsOneWidget);
       expect(provider.requests.single.estimateApproved, isFalse);
       expect(approveButton(), findsOneWidget);
     }, () => server.client);

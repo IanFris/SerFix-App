@@ -18,16 +18,31 @@ import 'requests/request_list.dart';
 import 'serfix_helpers.dart';
 import 'sub_pages.dart';
 import 'warranty/warranty_list.dart';
+import 'widgets/not_loaded.dart';
 
-List<MainTab> _tabsFor(SerfixRole role) => role == SerfixRole.customer
-    ? const [MainTab.home, MainTab.orders, MainTab.help, MainTab.account]
-    : const [
-        MainTab.home,
-        MainTab.orders,
-        MainTab.messages,
-        MainTab.warranty,
-        MainTab.account,
-      ];
+List<MainTab> _tabsFor(SerfixRole role) => switch (role) {
+      SerfixRole.customer => const [
+          MainTab.home,
+          MainTab.orders,
+          MainTab.help,
+          MainTab.account,
+        ],
+      // Daftar garansi dan klaimnya hanya dibuka server untuk admin dan
+      // manajer. Teknisi melihat masa garansi di kartu pesanannya.
+      SerfixRole.technician => const [
+          MainTab.home,
+          MainTab.orders,
+          MainTab.messages,
+          MainTab.account,
+        ],
+      _ => const [
+          MainTab.home,
+          MainTab.orders,
+          MainTab.messages,
+          MainTab.warranty,
+          MainTab.account,
+        ],
+    };
 
 SerfixBottomNavItem _navItem(MainTab tab) => switch (tab) {
       MainTab.home => const SerfixBottomNavItem(
@@ -243,12 +258,12 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       ),
       body: Column(
         children: [
-          // Beranda tamu sudah berisi ajakan masuk, jadi cukup di tab lain.
-          if (auth.isGuest && tab != MainTab.home)
+          // Tab lain untuk tamu sudah berisi ajakan masuknya sendiri.
+          if (auth.isGuest && tab == MainTab.help)
             MaterialBanner(
               content: const Text(
-                'Anda masuk sebagai tamu. Masuk atau daftar dulu untuk '
-                'memesan servis.',
+                'Anda belum masuk. Masuk atau daftar dulu untuk memesan '
+                'servis.',
               ),
               leading: const Icon(Icons.person_outline),
               actions: [
@@ -292,6 +307,13 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                     MainTab.home => Dashboard(
                         user: user,
                         onNavigate: (next) => setState(() => _tab = next)),
+                    MainTab.orders when auth.isGuest => SerfixEmptyState(
+                        title: 'Pesanan Anda tampil di sini',
+                        message: 'Masuk atau daftar dulu untuk memesan servis '
+                            'dan memantau teknisinya.',
+                        actionLabel: 'Masuk atau daftar',
+                        onAction: auth.logout,
+                      ),
                     MainTab.orders => const RequestList(),
                     MainTab.messages => const MessageList(),
                     MainTab.warranty => const WarrantyList(),
@@ -303,14 +325,16 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
           ),
         ],
       ),
-      floatingActionButton:
-          !auth.isGuest && role == SerfixRole.customer && tab == MainTab.orders
-              ? FloatingActionButton.extended(
-                  onPressed: () => showRequestForm(context),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Pesan servis'),
-                )
-              : null,
+      // Selama belum ada pesanan, tombolnya ada di keterangan kosong itu.
+      floatingActionButton: role == SerfixRole.customer &&
+              tab == MainTab.orders &&
+              provider.requests.isNotEmpty
+          ? FloatingActionButton.extended(
+              onPressed: () => showRequestForm(context),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Pesan servis'),
+            )
+          : null,
       bottomNavigationBar: SerfixBottomNavigation(
         selectedIndex: tabIndex,
         onSelected: (index) => setState(() => _tab = tabs[index]),
@@ -318,7 +342,6 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
       ),
     );
   }
-
 
   Future<void> _openNotifications(BuildContext context) async {
     bool unreadOnly = false;
@@ -341,8 +364,7 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                   ? allItems.where((item) => !item.isRead).toList()
                   : allItems;
               return Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.x4, AppSpacing.x2, AppSpacing.x4, 0),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.x4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -350,11 +372,8 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                       children: [
                         Expanded(
                           child: Text(
-                            provider.unreadCount > 0
-                                ? 'Notifikasi (${provider.unreadCount} baru)'
-                                : 'Notifikasi',
-                            style: const TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.w800),
+                            'Notifikasi',
+                            style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
                         TextButton(
@@ -395,10 +414,12 @@ class _SerfixMainScreenState extends State<SerfixMainScreen>
                       child: items.isEmpty
                           ? Center(
                               child: Text(
-                              unreadOnly
-                                  ? 'Semua notifikasi sudah dibaca.'
-                                  : 'Belum ada notifikasi. Kabar tentang '
-                                      'pesanan akan muncul di sini.',
+                              !provider.hasLoaded
+                                  ? notLoadedText(provider)
+                                  : unreadOnly
+                                      ? 'Semua notifikasi sudah dibaca.'
+                                      : 'Belum ada notifikasi. Kabar tentang '
+                                          'pesanan akan muncul di sini.',
                               textAlign: TextAlign.center,
                             ))
                           : ListView.separated(

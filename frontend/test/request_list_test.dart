@@ -57,7 +57,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(RequestCard), findsNothing);
 
-      await tester.tap(find.text('Reset filter'));
+      await tester.tap(find.text('Tampilkan semua pesanan'));
       await tester.pump();
       expect(find.text('kulkas'), findsNothing);
       expect(find.byType(RequestCard), findsOneWidget);

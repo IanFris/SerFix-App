@@ -46,7 +46,7 @@ $input = getRequestData();
 $action = $input['action'] ?? '';
 if (in_array($action, ['create', 'gateway_create'], true)) {
     enforceRateLimit($db, 'payment:' . $user['id'], 10, 600,
-        'Terlalu banyak percobaan pembayaran. Coba lagi 10 menit lagi.');
+        'Terlalu banyak percobaan pembayaran. Coba 10 menit lagi.');
 }
 if (!is_string($action)) {
     sendResponse('error', 'Aksi tidak dikenal.', null, 400);

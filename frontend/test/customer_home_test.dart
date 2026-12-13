@@ -7,6 +7,7 @@ import 'package:serfix/providers/serfix_provider.dart';
 import 'package:serfix/screens/serfix/home/customer_home.dart';
 import 'package:serfix/screens/serfix/home/home_order_card.dart';
 import 'package:serfix/screens/serfix/main_tab.dart';
+import 'package:serfix/screens/serfix/serfix_helpers.dart';
 
 import 'support/fake_serfix_server.dart';
 
@@ -83,12 +84,12 @@ void main() {
       expect(find.byType(HomeOrderCard), findsNothing);
       expect(
           find.text(
-              'Mulai Rp 150.000 · ± 1 jam 30 menit · garansi\u00A03\u00A0bln'),
+              'Mulai Rp\u00A0150.000 · ± 1 jam 30 menit · garansi\u00A03\u00A0bln'),
           findsOneWidget);
 
       await tester.tap(find.text('Servis AC'));
       await settleRequests(tester);
-      expect(find.text('Pesan layanan'), findsOneWidget,
+      expect(find.text('Pesan servis'), findsOneWidget,
           reason: 'form pemesanan terbuka');
     }, () => server.client);
   });
@@ -102,20 +103,19 @@ void main() {
     await http.runWithClient(() async {
       await pumpHome(tester);
 
-      expect(find.text('Ada pesanan yang menunggu keputusan Anda.'),
-          findsOneWidget);
+      expect(find.text('Ada biaya yang perlu Anda setujui.'), findsOneWidget);
       final card = tester.widget<HomeOrderCard>(find.byType(HomeOrderCard));
       expect(card.request.id, 2, reason: 'perlu tindakan > jadwal terdekat');
-      expect(find.text('Perlu Persetujuan Biaya'), findsOneWidget);
-      expect(find.text('1 servis lain sedang berjalan'), findsOneWidget);
+      expect(find.text('Perlu persetujuan biaya'), findsOneWidget);
+      expect(find.text('1 pesanan lain sedang berjalan'), findsOneWidget);
 
-      await tester.tap(find.text('Setujui Rp 350.000'));
+      await tester.tap(find.text('Setujui ${formatRupiah(350000)}'));
       await settleRequests(tester);
 
       expect(server.postsTo('/service_requests/index.php').single,
           {'action': 'approve_estimate', 'request_id': 2});
-      expect(find.text('Setujui Rp 350.000'), findsNothing);
-      expect(find.text('2 servis sedang berjalan.'), findsOneWidget);
+      expect(find.text('Setujui ${formatRupiah(350000)}'), findsNothing);
+      expect(find.text('2 pesanan sedang berjalan.'), findsOneWidget);
     }, () => server.client);
   });
 
@@ -162,8 +162,13 @@ void main() {
         'Hari ini, 09.00');
     expect(friendlySchedule(DateTime(2026, 12, 14, 14, 30), now: now),
         'Besok, 14.30');
+    expect(friendlySchedule(DateTime(2026, 12, 12, 9), now: now),
+        'Kemarin, 09.00');
     expect(friendlySchedule(DateTime(2026, 12, 17, 9), now: now),
         'Kamis, 17 Des, 09.00');
+    expect(friendlySchedule(DateTime(2027, 1, 4, 9), now: now),
+        'Senin, 4 Jan 2027, 09.00',
+        reason: 'tahun hanya disebut bila bukan tahun ini');
   });
 
   test('timeGreeting follows the clock', () {

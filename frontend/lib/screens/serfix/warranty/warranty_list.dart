@@ -8,6 +8,7 @@ import '../../../widgets/serfix_components.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
 import '../status_labels.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/serfix_common.dart';
 import '../widgets/text_prompt_dialog.dart';
 
@@ -36,7 +37,9 @@ class WarrantyList extends StatelessWidget {
             Text('Garansi', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 4),
           ],
-          if (warranties.isEmpty)
+          if (!provider.hasSynced)
+            NotLoadedYet(what: 'Garansi', withRetry: !showHeading)
+          else if (warranties.isEmpty)
             SerfixEmptyState(
               title: 'Belum ada garansi',
               message: isCustomer
@@ -52,7 +55,10 @@ class WarrantyList extends StatelessWidget {
                 : 'Klaim yang belum dijawab tampil paling atas.'),
             const SizedBox(height: 14),
             for (final warranty in warranties)
-              _WarrantyCard(warranty: warranty, provider: provider),
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.x3),
+                child: _WarrantyCard(warranty: warranty, provider: provider),
+              ),
           ],
         ],
       ),

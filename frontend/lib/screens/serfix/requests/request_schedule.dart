@@ -42,7 +42,10 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
   Future<List<RescheduleProposal>> _fetch() =>
       _provider.getReschedules(_requestId);
 
-  void _reload() => setState(() => _proposals = _fetch());
+  // Blok, bukan panah: setState menolak closure yang mengembalikan Future.
+  void _reload() => setState(() {
+        _proposals = _fetch();
+      });
 
   /// Pihak yang harus setuju sebelum jadwal berubah, mengikuti aturan server.
   String get _approver => switch (_provider.role) {
@@ -72,7 +75,8 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
         widget.request;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.x4),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,9 +128,11 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
             // Manajer hanya menjawab usulan; server menolak usulan darinya.
             if (provider.role != SerfixRole.manager) ...[
               const SizedBox(height: AppSpacing.x4),
+              // Bukan tombol utama: usulan yang menunggu jawaban di atasnya
+              // sudah punya tombol "Setujui".
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
+                child: OutlinedButton(
                   onPressed: () => _propose(current),
                   child: const Text('Usulkan waktu lain'),
                 ),

@@ -53,6 +53,10 @@ class BookingScheduleStep extends StatelessWidget {
         14,
         (index) => DateTime(today.year, today.month, today.day)
             .add(Duration(days: index)));
+    final open = isAreaOperatingDay(area, selectedDate);
+    final noFreeSlot = slots.every((slot) => !slot.$2);
+    final errorStyle =
+        theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,17 +91,16 @@ class BookingScheduleStep extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.x3),
-        if (!isAreaOperatingDay(area, selectedDate))
+        if (!open)
           Text(
             '$areaName tutup setiap hari '
             '${bookingFullDayNames[selectedDate.weekday - 1]}. '
             'Pilih tanggal lain.',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.error),
+            style: errorStyle,
           )
         else if (availabilityLoading && availability == null)
           const SerfixSkeleton(height: 44, radius: AppSpacing.radiusMd)
-        else if (slots.every((slot) => !slot.$2))
+        else if (noFreeSlot)
           Text(
             slots.isEmpty
                 ? 'Jam buka tanggal ini terlalu pendek untuk servis ini. Pilih '
@@ -106,7 +109,7 @@ class BookingScheduleStep extends StatelessWidget {
                     ? 'Jam layanan hari ini sudah lewat. Pilih tanggal lain.'
                     : 'Teknisi di $areaName sudah penuh pada tanggal ini. Pilih '
                         'tanggal lain.',
-            style: theme.textTheme.bodySmall,
+            style: scheduleMissing ? errorStyle : theme.textTheme.bodySmall,
           )
         else
           Wrap(
@@ -117,14 +120,11 @@ class BookingScheduleStep extends StatelessWidget {
                 _slotChip(theme, slot.$1, slot.$2, availability),
             ],
           ),
-        if (scheduleMissing)
+        // Tanpa jam kosong, kalimat di atas sudah meminta tanggal lain.
+        if (scheduleMissing && open && !noFreeSlot)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.x2),
-            child: Text(
-              'Pilih jam kedatangan teknisi.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.error),
-            ),
+            child: Text('Pilih jam kedatangan teknisi.', style: errorStyle),
           ),
         const SizedBox(height: AppSpacing.x1),
         Text(

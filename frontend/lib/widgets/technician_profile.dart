@@ -22,7 +22,6 @@ Future<void> showTechnicianProfile(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.7,
@@ -83,7 +82,11 @@ class _TechnicianProfileBodyState extends State<_TechnicianProfileBody> {
                 message: friendlyError(
                     snapshot.error ?? const FormatException('profil kosong')),
                 actionLabel: 'Coba lagi',
-                onAction: () => setState(() => _future = widget.load()),
+                // Blok, bukan panah: setState menolak closure yang
+                // mengembalikan Future.
+                onAction: () => setState(() {
+                  _future = widget.load();
+                }),
               ),
             ],
           );

@@ -7,6 +7,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../../../widgets/serfix_components.dart';
 import '../serfix_helpers.dart';
+import '../widgets/form_dialog.dart';
 
 class AssignmentDialog extends StatefulWidget {
   const AssignmentDialog({super.key, required this.request});
@@ -40,9 +41,10 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Tugaskan teknisi'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+        content: SizedBox(
+          width: dialogFieldWidth,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,22 +99,21 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
                       'Coba ganti jadwalnya.',
                     );
                   }
-                  return ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: available.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: AppSpacing.x2),
-                      itemBuilder: (context, index) {
-                        final technician = available[index];
-                        return _TechnicianOptionCard(
-                          technician: technician,
-                          selected: _technician?.id == technician.id,
-                          onTap: () => setState(() => _technician = technician),
-                        );
-                      },
-                    ),
+                  // Bukan ListView: AlertDialog mengukur lebar isinya, dan
+                  // daftar yang bisa digulir tidak bisa diukur begitu.
+                  return Column(
+                    children: [
+                      for (final technician in available)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.x2),
+                          child: _TechnicianOptionCard(
+                            technician: technician,
+                            selected: _technician?.id == technician.id,
+                            onTap: () =>
+                                setState(() => _technician = technician),
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -122,7 +123,7 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
         actions: [
           TextButton(
             onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Batal'),
+            child: const Text('Kembali'),
           ),
           FilledButton(
             onPressed:
@@ -167,12 +168,12 @@ class _AssignmentDialogState extends State<AssignmentDialog> {
             scheduledAt: _scheduledAt,
           );
       if (!mounted) return;
+      Navigator.pop(context);
       showSerfixMessage(
         context,
         '${technician.name} ditugaskan untuk '
         '${friendlySchedule(_scheduledAt)}.',
       );
-      Navigator.pop(context);
     } catch (error) {
       if (mounted) showSerfixError(context, error);
     } finally {
@@ -247,7 +248,7 @@ class _TechnicianOptionCard extends StatelessWidget {
                       if (technician.skills.isNotEmpty)
                         Text(
                           technician.skills,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurface,

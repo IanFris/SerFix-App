@@ -168,6 +168,7 @@ class SerfixRequest {
     this.assetId,
     this.voucherCode,
     this.discountAmount = 0,
+    this.reviewRating,
   });
 
   final int id;
@@ -204,12 +205,21 @@ class SerfixRequest {
   final String? voucherCode;
   final double discountAmount;
 
+  /// Bintang yang sudah diberikan pelanggan; null bila belum menilai.
+  final int? reviewRating;
+
   /// Biaya (awal atau revisi) belum disetujui pelanggan, jadi pekerjaan belum
   /// boleh dimulai atau dilanjutkan.
   bool get awaitsApproval =>
       (status == ServiceRequestStatus.assigned ||
           status == ServiceRequestStatus.waitingApproval) &&
       !estimateApproved;
+
+  /// Hasil pemeriksaan dan pekerjaannya sudah dicatat. Tanpa keduanya, server
+  /// menolak servis ditandai selesai.
+  bool get hasWorkNotes =>
+      (diagnosis ?? '').trim().isNotEmpty &&
+      (workDescription ?? '').trim().isNotEmpty;
 
   /// Servis selesai dan pelanggan masih perlu membayar. Pembayaran yang
   /// sedang dicek admin tidak termasuk: server menolak pembayaran kedua.
@@ -266,6 +276,7 @@ class SerfixRequest {
       assetId: json['asset_id'] == null ? null : jsonIntOr(json['asset_id'], 0),
       voucherCode: json['voucher_code'] as String?,
       discountAmount: jsonDoubleOr(json['discount_amount'], 0),
+      reviewRating: jsonIntOrNull(json['review_rating']),
     );
   }
 
@@ -307,6 +318,7 @@ class SerfixRequest {
         'asset_id': assetId,
         'voucher_code': voucherCode,
         'discount_amount': discountAmount,
+        'review_rating': reviewRating,
       };
 }
 

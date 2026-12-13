@@ -7,6 +7,7 @@ import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../../../widgets/serfix_components.dart';
 import '../serfix_helpers.dart';
+import '../widgets/not_loaded.dart';
 import 'request_actions.dart';
 import 'request_card.dart';
 import 'request_filters.dart';
@@ -175,6 +176,8 @@ class _RequestListState extends State<RequestList> {
         _status != null ||
         _categoryId != null ||
         _dateRange != null;
+    // Tanpa satu pun pesanan, tidak ada yang bisa dicari atau disaring.
+    final searchable = filtering || provider.requests.isNotEmpty;
     final canLoadMore = fromServer ? _hasMoreServer : provider.hasMoreRequests;
     final loadingMore = _loadingServer || provider.isLoadingMoreRequests;
     return RefreshIndicator(
@@ -199,27 +202,28 @@ class _RequestListState extends State<RequestList> {
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
-          RequestFilterBar(
-            searchController: _searchController,
-            searchHint: isCustomer
-                ? 'Cari perangkat atau nomor pesanan'
-                : 'Cari pelanggan, perangkat, atau nomor',
-            onSearchChanged: _onSearchChanged,
-            status: _status,
-            onStatusChanged: (value) => setState(() => _status = value),
-            categories: provider.categories,
-            categoryId: _categoryId,
-            onCategoryChanged: (value) {
-              setState(() => _categoryId = value);
-              _applyFilters();
-            },
-            dateRange: _dateRange,
-            onDateRangeChanged: (value) {
-              setState(() => _dateRange = value);
-              _applyFilters();
-            },
-            onClearAll: _clearFilters,
-          ),
+          if (searchable)
+            RequestFilterBar(
+              searchController: _searchController,
+              searchHint: isCustomer
+                  ? 'Cari perangkat atau nomor pesanan'
+                  : 'Cari pelanggan, perangkat, atau nomor',
+              onSearchChanged: _onSearchChanged,
+              status: _status,
+              onStatusChanged: (value) => setState(() => _status = value),
+              categories: provider.categories,
+              categoryId: _categoryId,
+              onCategoryChanged: (value) {
+                setState(() => _categoryId = value);
+                _applyFilters();
+              },
+              dateRange: _dateRange,
+              onDateRangeChanged: (value) {
+                setState(() => _dateRange = value);
+                _applyFilters();
+              },
+              onClearAll: _clearFilters,
+            ),
           const SizedBox(height: 8),
           if (_loadingServer)
             const LinearProgressIndicator(
@@ -246,9 +250,11 @@ class _RequestListState extends State<RequestList> {
             SerfixEmptyState(
               title: 'Tidak ada yang cocok',
               message: _noMatchMessage(provider.categories),
-              actionLabel: 'Hapus filter',
+              actionLabel: 'Tampilkan semua pesanan',
               onAction: _clearFilters,
             )
+          else if (!provider.hasLoaded)
+            const NotLoadedYet(what: 'Pesanan')
           else
             switch (role) {
               SerfixRole.customer => SerfixEmptyState(

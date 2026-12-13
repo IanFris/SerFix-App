@@ -63,7 +63,7 @@ try {
                               AND successful=0 AND created_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)');
     $failed->execute([':email' => $email, ':ip' => $ip]);
     if ((int)$failed->fetchColumn() >= 10) {
-        sendResponse("error", "Terlalu banyak percobaan masuk yang salah. Coba lagi 15 menit lagi.", null, 429);
+        sendResponse("error", "Terlalu banyak percobaan masuk yang salah. Coba 15 menit lagi.", null, 429);
     }
 
     $stmt = $db->prepare("SELECT id, name, email, password_hash, role,
@@ -109,6 +109,6 @@ try {
     ]);
 } catch (PDOException $e) {
     error_log($e->getMessage());
-    sendResponse("error", "Server SerFix sedang bermasalah. Coba lagi beberapa menit lagi.", null, 500);
+    sendResponse("error", "Server SerFix sedang bermasalah. Coba beberapa menit lagi.", null, 500);
 }
 ?>

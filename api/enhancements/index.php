@@ -1322,16 +1322,20 @@ if ($action === 'respond_reschedule') {
             $db->prepare('UPDATE service_requests SET requested_at = :scheduled_at
                           WHERE id = :request_id')
                ->execute([':scheduled_at' => $row['proposed_at'], ':request_id' => $requestId]);
-            $db->prepare('INSERT INTO service_request_events
-                          (service_request_id, actor_id, event_type, description)
-                          VALUES (:request_id, :actor_id, "reschedule_approved", :desc)')
-               ->execute([
-                   ':request_id' => $requestId,
-                   ':actor_id' => $user['id'],
-                   ':desc' => sprintf('%s menyetujui jadwal baru: %s.', $user['name'],
-                       formatSchedule((string)$row['proposed_at'])),
-               ]);
         }
+        $db->prepare('INSERT INTO service_request_events
+                      (service_request_id, actor_id, event_type, description)
+                      VALUES (:request_id, :actor_id, :type, :desc)')
+           ->execute([
+               ':request_id' => $requestId,
+               ':actor_id' => $user['id'],
+               ':type' => $decision === 'approved' ? 'reschedule_approved' : 'reschedule_rejected',
+               ':desc' => sprintf(
+                   $decision === 'approved'
+                       ? '%s menyetujui jadwal baru: %s.'
+                       : '%s menolak jadwal baru: %s. Jadwal lama tetap berlaku.',
+                   $user['name'], formatSchedule((string)$row['proposed_at'])),
+           ]);
         $participants = requestParticipantIds($db, (int)$requestId);
         notifyUsers($db, [$participants['customer'], $participants['technician'], (int)$row['proposed_by']],
             (int)$requestId,
@@ -1339,7 +1343,7 @@ if ($action === 'respond_reschedule') {
             $decision === 'approved'
                 ? sprintf('%s setuju. Pesanan #%d dipindah ke %s.', $user['name'], $requestId,
                     formatSchedule((string)$row['proposed_at']))
-                : sprintf('%s belum bisa di %s. Jadwal pesanan #%d tidak berubah.', $user['name'],
+                : sprintf('%s menolak %s. Jadwal pesanan #%d tidak berubah.', $user['name'],
                     formatSchedule((string)$row['proposed_at']), $requestId),
             'schedule', (int)$user['id']);
         $db->commit();

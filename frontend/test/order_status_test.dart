@@ -57,10 +57,10 @@ void main() {
         _request(status: 'completed', approved: true),
       ].map((r) => orderStatusOf(r).label).toList();
       expect(flow, [
-        'Menunggu Konfirmasi',
-        'Teknisi Ditugaskan',
-        'Dalam Perjalanan',
-        'Sedang Dikerjakan',
+        'Menunggu konfirmasi',
+        'Teknisi ditugaskan',
+        'Dalam perjalanan',
+        'Sedang dikerjakan',
         'Selesai',
       ]);
       expect(flow, orderTimelineSteps.map((s) => s.label).toList());
@@ -68,20 +68,57 @@ void main() {
 
     test('an unapproved estimate asks the customer to act', () {
       final customer = orderStatusOf(_request(status: 'assigned'));
-      expect(customer.label, 'Perlu Persetujuan Biaya');
+      expect(customer.label, 'Perlu persetujuan biaya');
       expect(customer.needsAction, isTrue);
 
       final technician = orderStatusOf(_request(status: 'assigned'),
           viewer: SerfixRole.technician);
-      expect(technician.label, 'Perlu Persetujuan Biaya');
+      expect(technician.label, 'Perlu persetujuan biaya');
       expect(technician.needsAction, isFalse);
-      expect(technician.description, contains('Menunggu pelanggan'));
+      expect(
+          technician.description,
+          'Pelanggan belum menyetujui biayanya. Tunggu dulu sebelum mulai '
+          'bekerja.');
+      expect(
+          orderStatusOf(_request(status: 'assigned'), viewer: SerfixRole.admin)
+              .description,
+          'Pelanggan belum menyetujui biayanya.');
+    });
+
+    test('descriptions address the reader, not someone else', () {
+      String describe(SerfixRole viewer, SerfixRequest request) =>
+          orderStatusOf(request, viewer: viewer).description;
+
+      final onTheWay =
+          _request(status: 'assigned', approved: true, tracking: 'heading');
+      expect(describe(SerfixRole.customer, onTheWay),
+          'Budi sedang menuju alamat Anda.');
+      expect(describe(SerfixRole.technician, onTheWay),
+          'Anda sedang menuju alamat pelanggan.');
+      expect(describe(SerfixRole.admin, onTheWay),
+          'Budi sedang menuju alamat pelanggan.');
+
+      // Admin dan manajer memeriksa pembayaran; teknisi hanya menunggu.
+      final paying = _request(status: 'completed', payment: 'pending');
+      for (final viewer in [SerfixRole.admin, SerfixRole.manager]) {
+        expect(describe(viewer, paying), contains('Cek pembayarannya'));
+        expect(orderStatusOf(paying, viewer: viewer).needsAction, isTrue);
+      }
+      expect(describe(SerfixRole.technician, paying),
+          contains('sedang dicek admin'));
+      expect(describe(SerfixRole.customer, paying),
+          contains('Pembayaran Anda sedang dicek admin'));
+
+      // Hanya admin yang bisa menugaskan teknisi.
+      expect(describe(SerfixRole.admin, _request()), contains('Pilih yang'));
+      expect(describe(SerfixRole.manager, _request()),
+          'Belum ada teknisi. Admin yang akan menugaskannya.');
     });
 
     test('estimate change during work stays at the working step', () {
       final status = orderStatusOf(_request(status: 'waiting_approval'));
       expect(status.step, 3);
-      expect(status.description, contains('dilanjutkan'));
+      expect(status.description, contains('melanjutkan'));
     });
 
     test('ETA is shown only while the technician is on the way', () {
@@ -97,7 +134,7 @@ void main() {
           orderStatusOf(_request(
                   status: 'assigned', approved: true, tracking: 'arrived'))
               .description,
-          contains('sudah tiba'));
+          contains('sudah sampai di alamat Anda'));
     });
 
     test('completed orders explain the payment step', () {
@@ -105,7 +142,7 @@ void main() {
       expect(
           orderStatusOf(_request(status: 'completed', payment: 'paid'))
               .description,
-          contains('sudah dibayar'));
+          contains('sudah lunas'));
     });
 
     test('every filter option matches the badge label it filters', () {
@@ -137,8 +174,8 @@ void main() {
       for (final entry in surfaces.entries) {
         for (final tone in OrderTone.values) {
           final color = orderToneColor(tone, entry.key);
-          final tint = Color.alphaBlend(
-              color.withValues(alpha: 0.10), entry.value);
+          final tint =
+              Color.alphaBlend(color.withValues(alpha: 0.10), entry.value);
           expect(_contrast(color, tint), greaterThanOrEqualTo(4.5),
               reason: '$tone on ${entry.key}');
         }
@@ -153,7 +190,7 @@ void main() {
               status: orderStatusOf(_request(status: 'assigned'))),
         ),
       ));
-      expect(find.bySemanticsLabel('Status: Perlu Persetujuan Biaya'),
+      expect(find.bySemanticsLabel('Status: Perlu persetujuan biaya'),
           findsOneWidget);
       expect(find.byIcon(Icons.request_quote_outlined), findsOneWidget);
     });
@@ -182,7 +219,8 @@ void main() {
       ));
       expect(tester.takeException(), isNull);
       expect(
-          find.bySemanticsLabel(RegExp(r'^Langkah 3 dari 5: Dalam Perjalanan, saat ini')),
+          find.bySemanticsLabel(
+              RegExp(r'^Langkah 3 dari 5: Dalam perjalanan, saat ini')),
           findsOneWidget);
     });
   });

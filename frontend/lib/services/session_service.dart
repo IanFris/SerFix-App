@@ -171,10 +171,13 @@ class SessionService {
     return user;
   }
 
+  /// Keluar dari akun. Data yang disimpan untuk dibuka tanpa internet ikut
+  /// dihapus, supaya tidak terbaca pemakai HP berikutnya.
   static Future<void> clearUser() async {
     await _deleteToken();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyUser);
+    await prefs.remove(_keySerfixCache);
     _cachedUser = null;
     _userLoaded = true;
   }

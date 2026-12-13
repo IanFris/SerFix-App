@@ -60,14 +60,16 @@ function request_list_query(): string
                    warranty.ends_at AS warranty_ends_at,
                    warranty.status AS warranty_status,
                    tracking.status AS tracking_status,
-                   tracking.eta_minutes AS tracking_eta_minutes
+                   tracking.eta_minutes AS tracking_eta_minutes,
+                   review.rating AS review_rating
             FROM service_requests sr
             JOIN users customer ON customer.id = sr.customer_id
             LEFT JOIN users technician ON technician.id = sr.technician_id
             JOIN service_categories sc ON sc.id = sr.category_id
             LEFT JOIN work_orders wo ON wo.service_request_id = sr.id
             LEFT JOIN warranties warranty ON warranty.service_request_id = sr.id
-            LEFT JOIN service_tracking tracking ON tracking.service_request_id = sr.id';
+            LEFT JOIN service_tracking tracking ON tracking.service_request_id = sr.id
+            LEFT JOIN service_reviews review ON review.service_request_id = sr.id';
 }
 
 $db = (new Database())->getConnection();
@@ -198,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $input = getRequestData();
 $action = $input['action'] ?? 'create';
 if (!is_string($action)) {
-    sendResponse('error', 'Aksi tidak valid.', null, 400);
+    sendResponse('error', 'Aksi tidak dikenal.', null, 400);
 }
 
 if ($action === 'create') {
@@ -412,7 +414,10 @@ if ($action === 'assign') {
             (int)$request['customer_id'],
             $requestId,
             'Teknisi sudah ditugaskan',
-            sprintf('%s dijadwalkan datang %s untuk pesanan #%d.', $technicianName, $schedule, $requestId)
+            sprintf('%s dijadwalkan datang %s untuk pesanan #%d.%s', $technicianName, $schedule, $requestId,
+                $request['estimate_approved_at'] === null
+                    ? sprintf(' Cek dan setujui dulu biayanya, %s.', formatRupiah((float)$request['estimate_amount']))
+                    : '')
         );
         notifyUsers($db, [$technicianId], $requestId, 'Tugas baru',
             sprintf('Pesanan #%d: %s di %s, %s.', $requestId, (string)$request['device_name'],
@@ -448,7 +453,7 @@ if ($action === 'approve_estimate') {
     request_add_event($db, $requestId, $user['id'], 'estimate_approved',
         sprintf('Pelanggan menyetujui biaya %s.', $approvedAmount));
     notifyUsers($db, [requestParticipantIds($db, $requestId)['technician']], $requestId,
-        'Biaya disetujui', sprintf('Pelanggan menyetujui %s untuk pesanan #%d. Pekerjaan bisa dimulai.',
+        'Biaya disetujui', sprintf('Pelanggan menyetujui %s untuk pesanan #%d. Servisnya bisa dikerjakan.',
             $approvedAmount, $requestId), 'estimate');
     sendResponse('success', 'Estimasi biaya disetujui.', null);
 }

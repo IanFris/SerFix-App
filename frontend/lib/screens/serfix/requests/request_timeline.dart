@@ -52,7 +52,8 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
             final detail = snapshot.data ?? widget.request;
             return ListView(
               controller: scrollController,
-              padding: const EdgeInsets.all(AppSpacing.x4),
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
               children: [
                 Text('Pesanan #${detail.id}',
                     style: theme.textTheme.titleLarge),
@@ -76,7 +77,11 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(
-                      onPressed: () => setState(() => _detail = _fetch()),
+                      // Blok, bukan panah: setState menolak closure yang
+                      // mengembalikan Future.
+                      onPressed: () => setState(() {
+                        _detail = _fetch();
+                      }),
                       child: const Text('Coba lagi'),
                     ),
                   ),
@@ -162,7 +167,8 @@ IconData _eventIcon(String type) => switch (type) {
       'payment_rejected' =>
         Icons.payments_outlined,
       'reschedule_proposed' ||
-      'reschedule_approved' =>
+      'reschedule_approved' ||
+      'reschedule_rejected' =>
         Icons.event_repeat_outlined,
       _ => Icons.history,
     };

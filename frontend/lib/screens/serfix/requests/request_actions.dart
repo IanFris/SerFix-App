@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../providers/serfix_provider.dart';
 import '../serfix_helpers.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/form_dialog.dart';
+import '../widgets/qr_panel.dart';
 import '../widgets/text_prompt_dialog.dart';
 import 'assignment_dialog.dart';
 import 'request_form_sheet.dart';
@@ -262,35 +263,39 @@ class _PaymentDialogState extends State<_PaymentDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text('Bayar ${formatRupiah(widget.amount)}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DropdownButtonFormField<PaymentOption>(
-            isExpanded: true,
-            initialValue: _option,
-            decoration: const InputDecoration(labelText: 'Cara bayar'),
-            items: [
-              for (final option in PaymentOption.values)
-                DropdownMenuItem(value: option, child: Text(option.label)),
-            ],
-            onChanged: (value) => setState(() => _option = value ?? _option),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          Text(_option.note, style: Theme.of(context).textTheme.bodyMedium),
-          if (isTransfer) ...[
-            const SizedBox(height: AppSpacing.x4),
-            TextField(
-              controller: _reference,
-              maxLength: 120,
-              decoration: const InputDecoration(
-                labelText: 'Nomor referensi (opsional)',
-                helperText: 'Ada di bukti transfer dari bank Anda.',
-                counterText: '',
-              ),
+      content: SizedBox(
+        width: dialogFieldWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<PaymentOption>(
+              isExpanded: true,
+              style: Theme.of(context).textTheme.bodyLarge,
+              initialValue: _option,
+              decoration: const InputDecoration(labelText: 'Cara bayar'),
+              items: [
+                for (final option in PaymentOption.values)
+                  DropdownMenuItem(value: option, child: Text(option.label)),
+              ],
+              onChanged: (value) => setState(() => _option = value ?? _option),
             ),
+            const SizedBox(height: AppSpacing.x3),
+            Text(_option.note, style: Theme.of(context).textTheme.bodyMedium),
+            if (isTransfer) ...[
+              const SizedBox(height: AppSpacing.x4),
+              TextField(
+                controller: _reference,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Nomor referensi (opsional)',
+                  helperText: 'Ada di bukti transfer dari bank Anda.',
+                  counterText: '',
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -340,17 +345,7 @@ class GatewayPaymentDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (hasUrl) ...[
-            Center(
-              child: Container(
-                padding: const EdgeInsets.all(AppSpacing.x3),
-                decoration: BoxDecoration(
-                  // Latar putih supaya QR tetap terbaca di mode gelap.
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
-                child: QrImageView(data: url, size: 180),
-              ),
-            ),
+            Center(child: QrPanel(data: url, size: 180)),
             const SizedBox(height: AppSpacing.x3),
             Text(
               'Pindai QR ini dari HP lain, atau buka tautannya di browser. '

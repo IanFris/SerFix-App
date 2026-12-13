@@ -9,6 +9,7 @@ import '../../../providers/serfix_provider.dart';
 import '../../../widgets/order_status.dart';
 import '../main_tab.dart';
 import '../requests/request_card.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/serfix_common.dart';
 import 'customer_home.dart';
 
@@ -142,42 +143,43 @@ class _StaffHome extends StatelessWidget {
         children: [
           Text(greetingFor(user), style: theme.textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.x1),
-          Text(
-            // Sebelum data pertama datang, angka nol belum berarti apa-apa.
-            provider.lastSyncedAt != null
-                ? staffSummary(role, provider.summary)
-                : provider.isLoading
-                    ? 'Memuat pekerjaan...'
-                    : 'Data pekerjaan belum termuat.',
-            style: theme.textTheme.bodyLarge
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: AppSpacing.x5),
-          _SummaryGrid(summary: provider.summary, role: role),
-          const SizedBox(height: AppSpacing.x8),
-          Row(
-            children: [
-              const Expanded(child: SectionHeading(title: 'Pesanan terbaru')),
-              TextButton(
-                onPressed: () => onNavigate(MainTab.orders),
-                child: const Text('Lihat semua'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.x2),
-          if (recent.isEmpty)
+          // Sebelum data pertama datang, angka nol belum berarti apa-apa.
+          if (!provider.hasLoaded) ...[
+            const SizedBox(height: AppSpacing.x5),
+            const NotLoadedYet(what: 'Data pekerjaan'),
+          ] else ...[
             Text(
-              role == SerfixRole.technician
-                  ? 'Tugas dari admin akan muncul di sini.'
-                  : 'Pesanan dari pelanggan akan muncul di sini.',
-              style: theme.textTheme.bodyMedium,
-            )
-          else
-            for (final request in recent)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.x3),
-                child: RequestCard(request: request),
-              ),
+              staffSummary(role, provider.summary),
+              style: theme.textTheme.bodyLarge
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.x5),
+            _SummaryGrid(summary: provider.summary, role: role),
+            const SizedBox(height: AppSpacing.x8),
+            Row(
+              children: [
+                const Expanded(child: SectionHeading(title: 'Pesanan terbaru')),
+                TextButton(
+                  onPressed: () => onNavigate(MainTab.orders),
+                  child: const Text('Lihat semua'),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.x2),
+            if (recent.isEmpty)
+              Text(
+                role == SerfixRole.technician
+                    ? 'Tugas dari admin akan muncul di sini.'
+                    : 'Pesanan dari pelanggan akan muncul di sini.',
+                style: theme.textTheme.bodyMedium,
+              )
+            else
+              for (final request in recent)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.x3),
+                  child: RequestCard(request: request),
+                ),
+          ],
         ],
       ),
     );
@@ -194,30 +196,28 @@ class _SummaryGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     // Teknisi hanya menerima pesanan yang sudah ditugaskan kepadanya, jadi
     // angka "menunggu konfirmasi" baginya selalu nol dan tidak ditampilkan.
+    // "Belum dimulai" mencakup semua pesanan yang sudah punya teknisi:
+    // menunggu persetujuan biaya, menunggu jadwal, maupun dalam perjalanan.
     final technician = role == SerfixRole.technician;
+    final notStarted = (
+      'Belum dimulai',
+      '${summary.assigned}',
+      Icons.event_available_outlined
+    );
     final items = <(String, String, IconData)>[
-      technician
-          ? (
-              'Belum dimulai',
-              '${summary.assigned}',
-              Icons.event_available_outlined
-            )
-          : (
-              OrderStatusLabels.awaiting,
-              '${summary.requested}',
-              Icons.hourglass_top_rounded
-            ),
-      technician
-          ? (
-              'Menunggu persetujuan biaya',
-              '${summary.waitingApproval}',
-              Icons.request_quote_outlined
-            )
-          : (
-              OrderStatusLabels.assigned,
-              '${summary.assigned}',
-              Icons.event_available_outlined
-            ),
+      if (!technician)
+        (
+          OrderStatusLabels.awaiting,
+          '${summary.requested}',
+          Icons.hourglass_top_rounded
+        ),
+      notStarted,
+      if (technician)
+        (
+          'Menunggu persetujuan biaya',
+          '${summary.waitingApproval}',
+          Icons.request_quote_outlined
+        ),
       (
         OrderStatusLabels.working,
         '${summary.inProgress}',

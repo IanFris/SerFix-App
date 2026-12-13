@@ -58,7 +58,8 @@ class _TrackingSheet extends StatelessWidget {
     final updatedAt = departed?.updatedAt;
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.x4),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,7 +197,7 @@ class _TrackingFormState extends State<_TrackingForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(AppSpacing.x4, AppSpacing.x4, AppSpacing.x4,
+      padding: EdgeInsets.fromLTRB(AppSpacing.x4, 0, AppSpacing.x4,
           MediaQuery.viewInsetsOf(context).bottom + AppSpacing.x4),
       child: Column(
         mainAxisSize: MainAxisSize.min,

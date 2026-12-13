@@ -109,7 +109,8 @@ class _AreaManagementListState extends State<AreaManagementList> {
                   subtitle: Text(joinFacts([
                     '${operatingDaysLabel(area.operatingDays)}, '
                         '${_time(area.openingTime)}–${_time(area.closingTime)}',
-                    'Radius ${area.radiusKm} km',
+                    // Spasi tetap supaya angka dan satuannya tidak terpisah.
+                    'Radius ${area.radiusKm} km',
                     if (area.travelFee > 0)
                       'Biaya perjalanan ${formatRupiah(area.travelFee)}',
                   ])),

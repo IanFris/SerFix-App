@@ -109,24 +109,28 @@ class RequestCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall,
             ),
-            const SizedBox(height: AppSpacing.x3),
-            Row(
-              children: [
-                const Icon(
-                  Icons.receipt_long_outlined,
-                  size: AppSpacing.iconSmall,
-                ),
-                const SizedBox(width: AppSpacing.x2),
-                Expanded(
-                  child: Text(
-                    _costText(request),
-                    style: AppTypography.figures(theme.textTheme.labelLarge),
+            // Pesanan batal tidak ditagih; menampilkan perkiraan biayanya
+            // hanya membuat orang mengira masih harus membayar.
+            if (request.status != ServiceRequestStatus.cancelled) ...[
+              const SizedBox(height: AppSpacing.x3),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.receipt_long_outlined,
+                    size: AppSpacing.iconSmall,
                   ),
-                ),
-                if (request.paymentStatus == 'paid')
-                  const MiniTag(icon: Icons.check_circle, text: 'Lunas'),
-              ],
-            ),
+                  const SizedBox(width: AppSpacing.x2),
+                  Expanded(
+                    child: Text(
+                      _costText(request),
+                      style: AppTypography.figures(theme.textTheme.labelLarge),
+                    ),
+                  ),
+                  if (request.paymentStatus == 'paid')
+                    const MiniTag(icon: Icons.check_circle, text: 'Lunas'),
+                ],
+              ),
+            ],
             if (findings.isNotEmpty) ...[
               const Divider(height: AppSpacing.x6),
               for (final finding in findings)
@@ -196,20 +200,25 @@ class RequestCard extends StatelessWidget {
           request.estimateApproved)
         primary(Icons.play_arrow, 'Mulai servis',
             () => startWork(context, provider, request)),
-      if (technician && working)
+      if (technician && working && request.hasWorkNotes)
         primary(Icons.task_alt, 'Tandai selesai',
             () => confirmCompleteRequest(context, provider, request)),
+      if (technician && working && !request.hasWorkNotes)
+        primary(Icons.assignment_outlined, 'Catat pekerjaan',
+            () => showWorkOrderDialog(context, provider, request)),
       if (technician && beforeWork)
         secondary(Icons.near_me_outlined, 'Kabari pelanggan',
             () => updateRequestTracking(context, provider, request)),
-      if (technician && open)
+      if (technician && open && (!working || request.hasWorkNotes))
         secondary(Icons.assignment_outlined, 'Catat pekerjaan',
             () => showWorkOrderDialog(context, provider, request)),
       if (customer && open && request.technicianId != null)
         secondary(Icons.location_on_outlined, 'Lacak teknisi',
             () => showRequestTracking(context, provider, request)),
       if (customer && completed) ...[
-        secondary(Icons.star_outline, 'Beri ulasan',
+        secondary(
+            Icons.star_outline,
+            request.reviewRating == null ? 'Beri ulasan' : 'Ubah ulasan',
             () => openRequestReview(context, provider, request)),
         secondary(Icons.picture_as_pdf_outlined, 'Nota PDF',
             () => openRequestInvoice(context, provider, request)),

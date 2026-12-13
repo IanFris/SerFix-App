@@ -12,6 +12,7 @@ import '../requests/booking/booking_schedule.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
 import '../sub_pages.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/serfix_common.dart';
 import 'home_order_card.dart';
 
@@ -115,10 +116,10 @@ class CustomerHome extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.x3),
-          _ServiceMenu(
-            categories: provider.categories,
-            loading: provider.isLoading,
-          ),
+          if (provider.hasLoaded)
+            _ServiceMenu(categories: provider.categories)
+          else
+            const NotLoadedYet(what: 'Daftar layanan'),
           if (provider.assets.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.x8),
             _SectionHeader(
@@ -183,30 +184,19 @@ class _SectionHeader extends StatelessWidget {
 /// Daftar layanan: nama, harga awal, durasi, garansi. Satu ketukan membuka
 /// form pemesanan dengan layanan itu sudah terpilih.
 class _ServiceMenu extends StatelessWidget {
-  const _ServiceMenu({required this.categories, required this.loading});
+  const _ServiceMenu({required this.categories});
 
   static const _limit = 6;
 
   final List<ServiceCategory> categories;
-  final bool loading;
 
   @override
   Widget build(BuildContext context) {
-    if (categories.isEmpty && loading) {
-      return const Column(
-        children: [
-          SerfixSkeleton(height: 64, radius: AppSpacing.radiusMd),
-          SizedBox(height: AppSpacing.x2),
-          SerfixSkeleton(height: 64, radius: AppSpacing.radiusMd),
-          SizedBox(height: AppSpacing.x2),
-          SerfixSkeleton(height: 64, radius: AppSpacing.radiusMd),
-        ],
-      );
-    }
     if (categories.isEmpty) {
       return const SerfixEmptyState(
-        title: 'Daftar layanan belum termuat',
-        message: 'Tarik layar ke bawah untuk memuat ulang.',
+        title: 'Belum ada layanan',
+        message: 'Saat ini belum ada servis yang bisa dipesan. Coba lagi '
+            'nanti.',
       );
     }
     final theme = Theme.of(context);

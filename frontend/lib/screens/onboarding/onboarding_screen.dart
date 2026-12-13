@@ -26,8 +26,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   static const _pages = [
     _OnboardingPageData(
       title: 'Pilih layanan dan jam kedatangan',
-      description: 'Harga awal tiap layanan dan jumlah teknisi yang masih '
-          'kosong terlihat sebelum Anda memesan.',
+      description: 'Harga awal tiap layanan dan jam yang masih kosong '
+          'terlihat sebelum Anda memesan.',
       preview: _SlotPreview(),
     ),
     _OnboardingPageData(

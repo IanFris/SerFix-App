@@ -36,6 +36,11 @@ abstract final class AppTheme {
       onSecondary: isLight ? Colors.white : AppColors.neutral900,
       surface: surface,
       onSurface: text,
+      // Dialog, menu, banner, dan pemilih tanggal memakai peran warna ini.
+      // Tanpa diisi, warnanya merah muda turunan dari seedColor.
+      surfaceContainerLow: surface,
+      surfaceContainer: surface,
+      surfaceContainerHigh: surface,
       surfaceContainerHighest:
           isLight ? AppColors.neutral100 : AppColors.darkSurfaceHigh,
       error: isLight ? AppColors.error : AppColors.darkError,
@@ -168,9 +173,36 @@ abstract final class AppTheme {
           );
         }),
       ),
+      // Bawaannya hampir tanpa jarak atas, jadi teks tiga baris menempel ke
+      // tepi.
+      bannerTheme: const MaterialBannerThemeData(
+        padding: EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.x4, AppSpacing.x3, AppSpacing.x2, AppSpacing.x3),
+      ),
+      dialogTheme: DialogThemeData(
+        // Lebih rapat ke tepi dari bawaan (40) supaya label isian tidak
+        // terpotong di HP kecil.
+        insetPadding: const EdgeInsets.all(AppSpacing.x6),
+        titleTextStyle: AppTypography.textTheme(brightness).titleLarge,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        // Lebih kecil dari bawaan supaya "Tanggal Mulai – Tanggal Selesai"
+        // tidak terpotong.
+        rangePickerHeaderHeadlineStyle:
+            AppTypography.textTheme(brightness).titleSmall,
+      ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
+        // Pegangan yang sama di semua lembar, tanda bisa ditutup dengan
+        // menggeser ke bawah.
+        showDragHandle: true,
+        dragHandleColor: scheme.outlineVariant,
+        dragHandleSize:
+            const Size(AppSpacing.dragHandleWidth, AppSpacing.dragHandleHeight),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppSpacing.radiusXl),

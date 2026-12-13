@@ -74,60 +74,63 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     return AlertDialog(
       scrollable: true,
       title: const Text('Lupa password'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(_codeRequested
-                ? 'Kalau ${_email.text.trim()} terdaftar, kode 6 angkanya '
-                    'sudah dibuat dan berlaku 10 menit. Belum menerimanya? '
-                    'Hubungi admin SerFix.'
-                : 'Tulis email akun Anda. Untuk mengganti password, Anda perlu '
-                    'kode 6 angka dari SerFix.'),
-            const SizedBox(height: AppSpacing.x4),
-            if (!_codeRequested)
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                validator: checkEmail,
-                decoration: const InputDecoration(labelText: 'Email'),
-              )
-            else ...[
-              TextFormField(
-                controller: _code,
-                keyboardType: TextInputType.number,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(6),
-                ],
-                validator: (value) =>
-                    value?.length == 6 ? null : 'Kodenya 6 angka',
-                decoration: const InputDecoration(labelText: 'Kode 6 angka'),
-              ),
-              const SizedBox(height: AppSpacing.x3),
-              FormPasswordField(
-                controller: _password,
-                label: 'Password baru',
-                helper: 'Minimal 6 karakter.',
-                validator: checkNewPassword,
-              ),
-            ],
-            if (problem != null) ...[
-              const SizedBox(height: AppSpacing.x3),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  problem,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.error),
+      content: SizedBox(
+        width: dialogFieldWidth,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(_codeRequested
+                  ? 'Kalau ${_email.text.trim()} terdaftar, kode 6 angkanya '
+                      'sudah dibuat dan berlaku 10 menit. Belum menerimanya? '
+                      'Hubungi admin SerFix.'
+                  : 'Tulis email akun Anda. Untuk mengganti password, Anda perlu '
+                      'kode 6 angka dari SerFix.'),
+              const SizedBox(height: AppSpacing.x4),
+              if (!_codeRequested)
+                TextFormField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  validator: checkEmail,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                )
+              else ...[
+                TextFormField(
+                  controller: _code,
+                  keyboardType: TextInputType.number,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  validator: (value) =>
+                      value?.length == 6 ? null : 'Kodenya 6 angka',
+                  decoration: const InputDecoration(labelText: 'Kode 6 angka'),
                 ),
-              ),
+                const SizedBox(height: AppSpacing.x3),
+                FormPasswordField(
+                  controller: _password,
+                  label: 'Password baru',
+                  helper: 'Minimal 6 karakter.',
+                  validator: checkNewPassword,
+                ),
+              ],
+              if (problem != null) ...[
+                const SizedBox(height: AppSpacing.x3),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    problem,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.error),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [

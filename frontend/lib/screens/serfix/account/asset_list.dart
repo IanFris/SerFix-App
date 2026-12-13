@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../models/json_utils.dart';
@@ -10,6 +9,9 @@ import '../../../providers/serfix_provider.dart';
 import '../requests/request_actions.dart';
 import '../serfix_helpers.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/form_dialog.dart';
+import '../widgets/not_loaded.dart';
+import '../widgets/qr_panel.dart';
 import '../widgets/serfix_common.dart';
 
 /// Perangkat pelanggan di halaman Akun: data perangkat, jadwal servis
@@ -82,6 +84,7 @@ class AssetList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final provider = context.watch<SerfixProvider>();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -99,7 +102,9 @@ class AssetList extends StatelessWidget {
                   ),
               ],
             ),
-            if (assets.isEmpty) ...[
+            if (!provider.hasLoaded)
+              Text(notLoadedText(provider))
+            else if (assets.isEmpty) ...[
               const SizedBox(height: AppSpacing.x1),
               Text(
                 'Simpan AC, kulkas, atau mesin cuci Anda di sini supaya '
@@ -191,17 +196,8 @@ class AssetList extends StatelessWidget {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.x3),
-                decoration: BoxDecoration(
-                  // Latar putih supaya QR tetap terbaca di mode gelap.
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                ),
-                child: QrImageView(
-                  data: 'SERFIX-ASSET-${asset.id}-${asset.serialNumber}',
-                  size: 200,
-                ),
+              QrPanel(
+                data: 'SERFIX-ASSET-${asset.id}-${asset.serialNumber}',
               ),
               const SizedBox(height: AppSpacing.x3),
               const Text('Kode ini berisi ID perangkat di SerFix dan nomor '
@@ -290,80 +286,84 @@ class _AssetFormDialogState extends State<_AssetFormDialog> {
       title: Text(widget.existing == null
           ? 'Tambah perangkat'
           : 'Ubah ${widget.existing!.name}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _name,
-            maxLength: 160,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Nama perangkat',
-              hintText: 'Contoh: AC kamar depan',
-              counterText: '',
+      content: SizedBox(
+        width: dialogFieldWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _name,
+              maxLength: 160,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Nama perangkat',
+                hintText: 'Contoh: AC kamar depan',
+                counterText: '',
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: known ? _categoryId : null,
-            decoration:
-                const InputDecoration(labelText: 'Layanan yang biasa dipesan'),
-            items: [
-              for (final category in widget.categories)
-                DropdownMenuItem(
-                    value: category.id, child: Text(category.name)),
-            ],
-            onChanged: (value) => setState(() => _categoryId = value),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          TextField(
-            controller: _brand,
-            maxLength: 120,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Merek (opsional)',
-              counterText: '',
+            const SizedBox(height: AppSpacing.x3),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              style: Theme.of(context).textTheme.bodyLarge,
+              initialValue: known ? _categoryId : null,
+              decoration: const InputDecoration(
+                  labelText: 'Layanan yang biasa dipesan'),
+              items: [
+                for (final category in widget.categories)
+                  DropdownMenuItem(
+                      value: category.id, child: Text(category.name)),
+              ],
+              onChanged: (value) => setState(() => _categoryId = value),
             ),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          TextField(
-            controller: _model,
-            maxLength: 120,
-            decoration: const InputDecoration(
-              labelText: 'Tipe (opsional)',
-              counterText: '',
+            const SizedBox(height: AppSpacing.x3),
+            TextField(
+              controller: _brand,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Merek (opsional)',
+                counterText: '',
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          TextField(
-            controller: _serial,
-            maxLength: 160,
-            decoration: const InputDecoration(
-              labelText: 'Nomor seri (opsional)',
-              counterText: '',
+            const SizedBox(height: AppSpacing.x3),
+            TextField(
+              controller: _model,
+              maxLength: 120,
+              decoration: const InputDecoration(
+                labelText: 'Tipe (opsional)',
+                counterText: '',
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.x3),
-          TextField(
-            controller: _nextService,
-            readOnly: true,
-            onTap: _pickNextService,
-            decoration: InputDecoration(
-              labelText: 'Servis berikutnya (opsional)',
-              helperText: 'Kalau kosong, terisi sendiri 3 bulan setelah '
-                  'servis perangkat ini selesai.',
-              helperMaxLines: 3,
-              suffixIcon: _nextServiceAt == null
-                  ? const Icon(Icons.calendar_today_outlined, size: 18)
-                  : IconButton(
-                      tooltip: 'Kosongkan tanggal',
-                      onPressed: () => _setNextService(null),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
+            const SizedBox(height: AppSpacing.x3),
+            TextField(
+              controller: _serial,
+              maxLength: 160,
+              decoration: const InputDecoration(
+                labelText: 'Nomor seri (opsional)',
+                counterText: '',
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.x3),
+            TextField(
+              controller: _nextService,
+              readOnly: true,
+              onTap: _pickNextService,
+              decoration: InputDecoration(
+                labelText: 'Servis berikutnya (opsional)',
+                helperText: 'Kalau kosong, terisi sendiri 3 bulan setelah '
+                    'servis perangkat ini selesai.',
+                helperMaxLines: 3,
+                suffixIcon: _nextServiceAt == null
+                    ? const Icon(Icons.calendar_today_outlined, size: 18)
+                    : IconButton(
+                        tooltip: 'Kosongkan tanggal',
+                        onPressed: () => _setNextService(null),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
@@ -407,13 +407,14 @@ class _AssetHistorySheetState extends State<_AssetHistorySheet> {
   @override
   Widget build(BuildContext context) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.x4),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Riwayat servis ${widget.name}',
-                  style: Theme.of(context).textTheme.titleMedium),
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: AppSpacing.x3),
               Flexible(
                 child: FutureBuilder<List<AssetServiceRecord>>(
@@ -434,8 +435,11 @@ class _AssetHistorySheetState extends State<_AssetHistorySheet> {
                           Text(friendlyError(error)),
                           const SizedBox(height: AppSpacing.x2),
                           OutlinedButton(
-                            onPressed: () =>
-                                setState(() => _history = widget.load()),
+                            // Blok, bukan panah: setState menolak closure yang
+                            // mengembalikan Future.
+                            onPressed: () => setState(() {
+                              _history = widget.load();
+                            }),
                             child: const Text('Coba lagi'),
                           ),
                         ],

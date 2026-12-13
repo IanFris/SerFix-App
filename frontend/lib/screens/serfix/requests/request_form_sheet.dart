@@ -40,6 +40,7 @@ class RequestFormSheet extends StatefulWidget {
 
 class _RequestFormSheetState extends State<RequestFormSheet> {
   final _formKey = GlobalKey<FormState>();
+  final _scheduleKey = GlobalKey();
   final _device = TextEditingController();
   final _issue = TextEditingController();
   final _address = TextEditingController();
@@ -252,18 +253,9 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
         key: _formKey,
         child: Column(
           children: [
-            const SizedBox(height: AppSpacing.x2),
-            Container(
-              width: AppSpacing.dragHandleWidth,
-              height: AppSpacing.dragHandleHeight,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  20, AppSpacing.x3, AppSpacing.x2, AppSpacing.x1),
+                  20, 0, AppSpacing.x2, AppSpacing.x1),
               child: Row(
                 children: [
                   Expanded(
@@ -296,6 +288,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
                     ),
                     const SizedBox(height: AppSpacing.x4),
                     BookingScheduleStep(
+                      key: _scheduleKey,
                       area: area,
                       areaName: _area.text.trim(),
                       selectedDate: _selectedDate,
@@ -356,6 +349,7 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
               discount: _voucherDiscount,
               voucherCode: _appliedVoucherCode,
               scheduledAt: _scheduledAt,
+              scheduleMissing: _scheduleMissing,
               saving: _saving,
               onSubmit: categories.isEmpty ? null : _submit,
             ),
@@ -385,10 +379,20 @@ class _RequestFormSheetState extends State<RequestFormSheet> {
   }
 
   Future<void> _submit() async {
-    final formValid = _formKey.currentState!.validate();
+    final invalid = _formKey.currentState!.validateGranularly();
     final scheduledAt = _scheduledAt;
     setState(() => _scheduleMissing = scheduledAt == null);
-    if (!formValid || scheduledAt == null || _categoryId == null) {
+    if (invalid.isNotEmpty || scheduledAt == null || _categoryId == null) {
+      // Form ini panjang; langsung tunjukkan bagian kosong yang paling atas.
+      final first = scheduledAt == null
+          ? _scheduleKey.currentContext
+          : invalid.firstOrNull?.context;
+      if (first != null) {
+        unawaited(Scrollable.ensureVisible(first,
+            alignment: 0.1,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut));
+      }
       showSerfixMessage(
           context,
           'Masih ada yang belum diisi. Cek bagian yang bertanda '

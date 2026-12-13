@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import 'form_dialog.dart';
 
 /// Dialog dengan satu isian teks. Mengembalikan isinya tanpa spasi di ujung,
 /// atau null bila dibatalkan.
@@ -72,28 +73,31 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text(widget.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (message != null) ...[
-            Text(message),
-            const SizedBox(height: AppSpacing.x4),
-          ],
-          TextField(
-            controller: _controller,
-            minLines: 1,
-            maxLines: widget.maxLines,
-            maxLength: widget.maxLength,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: widget.label,
-              hintText: widget.hint,
-              hintMaxLines: 2,
-              counterText: '',
+      content: SizedBox(
+        width: dialogFieldWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (message != null) ...[
+              Text(message),
+              const SizedBox(height: AppSpacing.x4),
+            ],
+            TextField(
+              controller: _controller,
+              minLines: 1,
+              maxLines: widget.maxLines,
+              maxLength: widget.maxLength,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: widget.label,
+                hintText: widget.hint,
+                hintMaxLines: 2,
+                counterText: '',
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       actions: [
         TextButton(

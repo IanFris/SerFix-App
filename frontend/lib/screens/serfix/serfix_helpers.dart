@@ -7,6 +7,7 @@ import '../../providers/serfix_provider.dart';
 import '../../services/friendly_error.dart';
 import 'requests/booking/booking_schedule.dart'
     show bookingFullDayNames, bookingMonthNames, formatSlotTime;
+import 'widgets/popup_notice.dart';
 
 export '../../services/friendly_error.dart' show friendlyError;
 
@@ -55,6 +56,8 @@ String joinFacts(Iterable<String?> parts) => parts
     .where((part) => part.isNotEmpty)
     .join(' · ');
 
+/// "Rp 150.000". Spasinya tidak bisa dipatah, supaya "Rp" tidak tertinggal di
+/// ujung baris sendirian.
 String formatRupiah(num amount) {
   final value = amount.round().toString();
   final grouped = StringBuffer();
@@ -62,7 +65,7 @@ String formatRupiah(num amount) {
     if (index > 0 && (value.length - index) % 3 == 0) grouped.write('.');
     grouped.write(value[index]);
   }
-  return 'Rp $grouped';
+  return 'Rp $grouped';
 }
 
 /// Rata-rata bintang dengan koma desimal: "4,8".
@@ -101,7 +104,9 @@ String friendlySchedule(DateTime at, {DateTime? now}) {
 String formatDateRange(DateTimeRange range, {DateTime? now}) {
   final start = range.start;
   final end = range.end;
-  if (start.year != end.year) return '${formatDate(start)} – ${formatDate(end)}';
+  if (start.year != end.year) {
+    return '${formatDate(start)} – ${formatDate(end)}';
+  }
   final year = start.year == (now ?? DateTime.now()).year ? '' : ' ${end.year}';
   final endMonth = bookingMonthNames[end.month - 1];
   if (start.month != end.month) {
@@ -117,8 +122,17 @@ String formatDateRange(DateTimeRange range, {DateTime? now}) {
 void showSerfixError(BuildContext context, Object error) =>
     showSerfixMessage(context, friendlyError(error), error: true);
 
+/// Pesan singkat tentang yang baru saja terjadi. Dari dalam lembar bawah atau
+/// dialog yang masih terbuka, pesannya tampil di atasnya supaya tetap
+/// terbaca. Bila lembarnya ditutup setelah berhasil, tutup dulu baru panggil
+/// ini, supaya pesannya tampil di halaman seperti biasa.
 void showSerfixMessage(BuildContext context, String message,
     {bool error = false}) {
+  final route = ModalRoute.of(context);
+  if (route is PopupRoute && route.isActive) {
+    showPopupNotice(context, message, error: error);
+    return;
+  }
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),

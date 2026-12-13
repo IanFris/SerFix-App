@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:serfix/models/user.dart';
 import 'package:serfix/providers/serfix_provider.dart';
 import 'package:serfix/screens/serfix/requests/request_actions.dart';
+import 'package:serfix/screens/serfix/serfix_helpers.dart';
 
 import 'support/fake_serfix_server.dart';
 
@@ -69,7 +70,7 @@ void main() {
     ));
     await tester.tap(find.text('Buka form'));
     await settleRequests(tester);
-    expect(find.text('Pesan layanan'), findsOneWidget);
+    expect(find.text('Pesan servis'), findsOneWidget);
   }
 
   /// Gulir daftar vertikal form sampai [finder] terlihat.
@@ -105,13 +106,15 @@ void main() {
       await tester.tap(find.text('Kirim pesanan'));
       await tester.pump();
 
-      expect(find.text('Lengkapi data yang ditandai sebelum mengirim.'),
+      expect(
+          find.text(
+              'Masih ada yang belum diisi. Cek bagian yang bertanda merah.'),
           findsOneWidget);
       expect(find.text('Jadwal belum dipilih'), findsOneWidget);
       await scrollTo(tester, find.text('Pilih jam kedatangan teknisi.'));
-      await scrollTo(tester, find.text('Perangkat wajib diisi'));
-      expect(find.text('Keluhan wajib diisi'), findsOneWidget);
-      await scrollTo(tester, find.text('Pilih area layanan'));
+      await scrollTo(tester, find.text('Perangkat belum diisi'));
+      expect(find.text('Keluhan belum diisi'), findsOneWidget);
+      await scrollTo(tester, find.text('Area belum dipilih'));
       expect(server.postsTo('/service_requests/index.php'), isEmpty);
     }, () => server.client);
   });
@@ -132,10 +135,77 @@ void main() {
       await settleRequests(tester);
 
       expect(server.postsTo('/service_requests/index.php'), isEmpty);
-      expect(find.text('Lengkapi data yang ditandai sebelum mengirim.'),
+      expect(
+          find.text(
+              'Masih ada yang belum diisi. Cek bagian yang bertanda merah.'),
           findsOneWidget);
-      await scrollTo(tester, find.text('Alamat lengkap wajib diisi'));
-      await scrollTo(tester, find.text('Pilih area layanan'));
+      await scrollTo(tester, find.text('Alamat lengkap belum diisi'));
+      await scrollTo(tester, find.text('Area belum dipilih'));
+    }, () => server.client);
+  });
+
+  testWidgets('a saved address outside the served areas needs a new choice',
+      (tester) async {
+    server.replies['/enhancements/index.php?action=addresses'] = [
+      {
+        'id': 1,
+        'label': 'Rumah',
+        'address': 'Jl. Veteran 5',
+        'area': 'Gresik',
+        'is_default': 1,
+      },
+    ];
+    await http.runWithClient(() async {
+      await pumpBookingSheet(tester);
+      await scrollTo(
+          tester, find.widgetWithText(TextFormField, 'Alamat lengkap'));
+      expect(find.text('Jl. Veteran 5'), findsOneWidget,
+          reason: 'alamat utama terisi sendiri');
+
+      await tester.tap(find.text('Kirim pesanan'));
+      await settleRequests(tester);
+      await scrollTo(tester, find.text('Area belum dipilih'));
+      expect(server.postsTo('/service_requests/index.php'), isEmpty);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Surabaya'));
+      await settleRequests(tester);
+      expect(find.text('Area belum dipilih'), findsNothing);
+    }, () => server.client);
+  });
+
+  testWidgets('a fully booked day says so', (tester) async {
+    server.availability.updateAll((_, __) => 0);
+    await http.runWithClient(() async {
+      await pumpBookingSheet(tester);
+      await scrollTo(tester, find.widgetWithText(ChoiceChip, 'Surabaya'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Surabaya'));
+      await settleRequests(tester);
+
+      await scrollTo(tester, find.text('Pilih jadwal'));
+      expect(
+          find.text('Teknisi di Surabaya sudah penuh pada tanggal ini. Pilih '
+              'tanggal lain.'),
+          findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, '09.00'), findsNothing);
+    }, () => server.client);
+  });
+
+  testWidgets('sending scrolls to the first part that is still empty',
+      (tester) async {
+    await http.runWithClient(() async {
+      await pumpBookingSheet(tester);
+      await scrollTo(tester, find.widgetWithText(ChoiceChip, 'Surabaya'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Surabaya'));
+      await settleRequests(tester);
+      expect(find.text('Pilih jadwal').hitTestable(), findsNothing,
+          reason: 'jadwalnya sedang di luar layar');
+
+      await tester.tap(find.text('Kirim pesanan'));
+      await settleRequests(tester);
+
+      expect(find.text('Pilih jadwal').hitTestable(), findsOneWidget);
+      expect(find.text('Pilih jam kedatangan teknisi.').hitTestable(),
+          findsOneWidget);
     }, () => server.client);
   });
 
@@ -146,7 +216,7 @@ void main() {
       // 1. Layanan: harga di ringkasan mengikuti pilihan.
       await tester.tap(find.text('Servis Kulkas'));
       await tester.pump();
-      expect(find.text('Rp 200.000'), findsWidgets);
+      expect(find.text(formatRupiah(200000)), findsWidgets);
 
       // 4. Area dipilih lebih dulu agar slot menampilkan ketersediaan.
       await scrollTo(tester, find.widgetWithText(ChoiceChip, 'Surabaya'));
@@ -192,7 +262,7 @@ void main() {
       expect(body.containsKey('voucher_code'), isFalse);
 
       // Sheet tertutup, konfirmasi muncul, dan daftar pesanan diperbarui.
-      expect(find.text('Pesan layanan'), findsNothing);
+      expect(find.text('Pesan servis'), findsNothing);
       expect(find.textContaining('Pesanan terkirim'), findsOneWidget);
       expect(provider.requests.map((r) => r.device), contains('Kulkas Sharp'));
     }, () => server.client);

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../providers/settings_provider.dart';
 import '../serfix/serfix_helpers.dart';
+import '../serfix/widgets/form_dialog.dart';
 
 /// Mengganti alamat API. Hanya untuk pengembang: di aplikasi produksi
 /// alamatnya dikunci (lihat [SettingsProvider.canEditApiBaseUrl]).
@@ -61,32 +62,35 @@ class _ServerAddressDialogState extends State<_ServerAddressDialog> {
   Widget build(BuildContext context) => AlertDialog(
         scrollable: true,
         title: const Text('Alamat server'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Untuk pengembang. Isi alamat API SerFix yang sedang '
-                'berjalan, termasuk http://.'),
-            const SizedBox(height: AppSpacing.x4),
-            TextField(
-              controller: _address,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: const InputDecoration(labelText: 'Alamat API'),
-            ),
-            const SizedBox(height: AppSpacing.x3),
-            Wrap(
-              spacing: AppSpacing.x2,
-              children: [
-                for (final MapEntry(key: name, value: address)
-                    in _shortcuts.entries)
-                  ActionChip(
-                    label: Text(name),
-                    onPressed: () => _address.text = address,
-                  ),
-              ],
-            ),
-          ],
+        content: SizedBox(
+          width: dialogFieldWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Untuk pengembang. Isi alamat API SerFix yang sedang '
+                  'berjalan, termasuk http://.'),
+              const SizedBox(height: AppSpacing.x4),
+              TextField(
+                controller: _address,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(labelText: 'Alamat API'),
+              ),
+              const SizedBox(height: AppSpacing.x3),
+              Wrap(
+                spacing: AppSpacing.x2,
+                children: [
+                  for (final MapEntry(key: name, value: address)
+                      in _shortcuts.entries)
+                    ActionChip(
+                      label: Text(name),
+                      onPressed: () => _address.text = address,
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(

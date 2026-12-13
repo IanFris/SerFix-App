@@ -32,8 +32,10 @@ class _StockSheetState extends State<_StockSheet> {
   late Future<List<StockTransaction>> _transactions =
       _provider.getStockTransactions();
 
-  void _reload() =>
-      setState(() => _transactions = _provider.getStockTransactions());
+  // Blok, bukan panah: setState menolak closure yang mengembalikan Future.
+  void _reload() => setState(() {
+        _transactions = _provider.getStockTransactions();
+      });
 
   Future<void> _record() async {
     final form = await showDialog<_StockForm>(
@@ -59,7 +61,8 @@ class _StockSheetState extends State<_StockSheet> {
   @override
   Widget build(BuildContext context) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.x4),
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -191,6 +194,7 @@ class _StockDialogState extends State<_StockDialog> {
       children: [
         DropdownButtonFormField<SerfixPart>(
           isExpanded: true,
+          style: Theme.of(context).textTheme.bodyLarge,
           initialValue: part,
           decoration: InputDecoration(
             labelText: 'Sparepart',
@@ -207,6 +211,7 @@ class _StockDialogState extends State<_StockDialog> {
         ),
         DropdownButtonFormField<String>(
           isExpanded: true,
+          style: Theme.of(context).textTheme.bodyLarge,
           initialValue: _type,
           decoration: const InputDecoration(labelText: 'Yang terjadi'),
           items: [
@@ -521,6 +526,7 @@ class _StaffDialogState extends State<_StaffDialog> {
       children: [
         DropdownButtonFormField<String>(
           isExpanded: true,
+          style: Theme.of(context).textTheme.bodyLarge,
           initialValue: _role,
           decoration: const InputDecoration(labelText: 'Peran'),
           items: [

@@ -63,12 +63,18 @@ class _AttachmentsSheetState extends State<_AttachmentsSheet> {
   Future<List<RequestAttachment>> _fetch() =>
       widget.provider.getAttachments(widget.request.id);
 
+  // Blok, bukan panah: setState menolak closure yang mengembalikan Future.
+  void _reload() => setState(() {
+        _files = _fetch();
+      });
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.x4),
+        padding: const EdgeInsets.fromLTRB(
+            AppSpacing.x4, 0, AppSpacing.x4, AppSpacing.x4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,7 +98,7 @@ class _AttachmentsSheetState extends State<_AttachmentsSheet> {
                       children: [
                         Text(friendlyError(snapshot.error!)),
                         TextButton(
-                          onPressed: () => setState(() => _files = _fetch()),
+                          onPressed: _reload,
                           child: const Text('Coba lagi'),
                         ),
                       ],
@@ -114,6 +120,7 @@ class _AttachmentsSheetState extends State<_AttachmentsSheet> {
             const SizedBox(height: AppSpacing.x4),
             DropdownButtonFormField<String>(
               isExpanded: true,
+              style: Theme.of(context).textTheme.bodyLarge,
               initialValue: _kind,
               decoration:
                   const InputDecoration(labelText: 'Foto yang mau dikirim'),
@@ -214,7 +221,7 @@ class _AttachmentsSheetState extends State<_AttachmentsSheet> {
         base64: base64Encode(bytes),
       );
       if (!mounted) return;
-      setState(() => _files = _fetch());
+      _reload();
       showSerfixMessage(context, success);
     } catch (error) {
       if (mounted) showSerfixError(context, error);

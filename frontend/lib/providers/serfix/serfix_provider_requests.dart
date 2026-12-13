@@ -166,8 +166,10 @@ extension SerfixRequestActions on SerfixProvider {
   Future<ServiceReview?> getReview(int requestId) =>
       ApiService.getReview(requestId);
 
-  Future<void> saveReview(int requestId, int rating, String review) =>
-      ApiService.saveReview(requestId, rating, review);
+  Future<void> saveReview(int requestId, int rating, String review) async {
+    await ApiService.saveReview(requestId, rating, review);
+    await refresh();
+  }
 
   Future<GatewayTransaction> createGatewayPayment(
           int requestId, String provider) =>

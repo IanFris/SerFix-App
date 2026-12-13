@@ -92,6 +92,9 @@ OrderStatusInfo orderStatusOf(
   SerfixRole viewer = SerfixRole.customer,
 }) {
   final isCustomer = viewer == SerfixRole.customer;
+  final isTechnician = viewer == SerfixRole.technician;
+  // Admin dan manajer sama-sama bisa memeriksa pembayaran.
+  final checksPayments = !isCustomer && !isTechnician;
   final technician = request.technicianName ?? 'Teknisi';
   switch (request.status) {
     case ServiceRequestStatus.cancelled:
@@ -105,10 +108,14 @@ OrderStatusInfo orderStatusOf(
     case ServiceRequestStatus.requested:
       return OrderStatusInfo(
         label: OrderStatusLabels.awaiting,
-        description: isCustomer
-            ? 'Kami sedang mencari teknisi yang bisa datang di jadwal Anda.'
-            : 'Belum ada teknisi. Pilih yang area, keahlian, dan jadwalnya '
+        description: switch (viewer) {
+          SerfixRole.customer =>
+            'Kami sedang mencari teknisi yang bisa datang di jadwal Anda.',
+          SerfixRole.admin =>
+            'Belum ada teknisi. Pilih yang area, keahlian, dan jadwalnya '
                 'cocok.',
+          _ => 'Belum ada teknisi. Admin yang akan menugaskannya.',
+        },
         icon: Icons.hourglass_top_rounded,
         tone: OrderTone.pending,
         step: 0,
@@ -126,7 +133,13 @@ OrderStatusInfo orderStatusOf(
                     'pekerjaan kalau Anda setuju.'
                 : 'Cek biayanya dulu. Teknisi baru mulai bekerja setelah '
                     'Anda setuju.'
-            : 'Pelanggan belum menyetujui biayanya.',
+            : !isTechnician
+                ? 'Pelanggan belum menyetujui biayanya.'
+                : revised
+                    ? 'Pelanggan belum menyetujui biaya barunya. Tunggu dulu '
+                        'sebelum melanjutkan.'
+                    : 'Pelanggan belum menyetujui biayanya. Tunggu dulu '
+                        'sebelum mulai bekerja.',
         icon: Icons.request_quote_outlined,
         tone: OrderTone.attention,
         step: revised ? 3 : 1,
@@ -137,13 +150,14 @@ OrderStatusInfo orderStatusOf(
       if (tracking == 'heading' || tracking == 'arrived') {
         final arrived = tracking == 'arrived';
         final eta = request.trackingEtaMinutes;
+        final who = isTechnician ? 'Anda' : technician;
         final place = isCustomer ? 'alamat Anda' : 'alamat pelanggan';
         return OrderStatusInfo(
           label:
               arrived ? OrderStatusLabels.arrived : OrderStatusLabels.onTheWay,
           description: arrived
-              ? '$technician sudah sampai di $place.'
-              : '$technician sedang menuju $place.'
+              ? '$who sudah sampai di $place.'
+              : '$who sedang menuju $place.'
                   '${eta != null && eta > 0 ? ' Perkiraan perjalanan $eta menit.' : ''}',
           icon: Icons.directions_car_outlined,
           tone: OrderTone.active,
@@ -152,9 +166,12 @@ OrderStatusInfo orderStatusOf(
       }
       return OrderStatusInfo(
         label: OrderStatusLabels.assigned,
-        description: isCustomer
-            ? '$technician akan datang sesuai jadwal.'
-            : 'Biaya sudah disetujui. Pekerjaan bisa dimulai sesuai jadwal.',
+        description: switch (viewer) {
+          SerfixRole.customer => '$technician akan datang sesuai jadwal.',
+          SerfixRole.technician =>
+            'Biaya sudah disetujui. Pekerjaan bisa dimulai sesuai jadwal.',
+          _ => 'Biaya sudah disetujui. $technician akan datang sesuai jadwal.',
+        },
         icon: Icons.engineering_outlined,
         tone: OrderTone.info,
         step: 1,
@@ -162,10 +179,14 @@ OrderStatusInfo orderStatusOf(
     case ServiceRequestStatus.inProgress:
       return OrderStatusInfo(
         label: OrderStatusLabels.working,
-        description: isCustomer
-            ? '$technician sedang mengerjakan servis Anda.'
-            : 'Catat dulu hasil pemeriksaan dan pekerjaannya, baru tandai '
-                'selesai.',
+        description: switch (viewer) {
+          SerfixRole.customer => '$technician sedang mengerjakan servis Anda.',
+          SerfixRole.technician => request.hasWorkNotes
+              ? 'Pekerjaannya sudah dicatat. Tandai selesai kalau sudah beres.'
+              : 'Catat dulu hasil pemeriksaan dan pekerjaannya, baru bisa '
+                  'ditandai selesai.',
+          _ => '$technician sedang mengerjakan pesanan ini.',
+        },
         icon: Icons.handyman_outlined,
         tone: OrderTone.active,
         step: 3,
@@ -177,8 +198,9 @@ OrderStatusInfo orderStatusOf(
           ('paid', _) => 'Servis selesai dan sudah lunas.',
           ('pending', true) =>
             'Servis selesai. Pembayaran Anda sedang dicek admin.',
-          ('pending', false) =>
-            'Servis selesai. Pembayarannya menunggu dicek admin.',
+          ('pending', false) => checksPayments
+              ? 'Servis selesai. Cek pembayarannya di tab Akun.'
+              : 'Servis selesai. Pembayarannya sedang dicek admin.',
           ('rejected', true) =>
             'Servis selesai, tetapi pembayaran sebelumnya ditolak. Silakan '
                 'bayar lagi.',
@@ -194,7 +216,9 @@ OrderStatusInfo orderStatusOf(
         icon: Icons.task_alt_rounded,
         tone: OrderTone.success,
         step: 4,
-        needsAction: isCustomer && request.awaitsPayment,
+        needsAction: isCustomer
+            ? request.awaitsPayment
+            : checksPayments && request.paymentStatus == 'pending',
       );
   }
 }

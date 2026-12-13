@@ -20,7 +20,7 @@ if ($action === 'request') {
         sendResponse('error', 'Tulis email lengkap, misalnya nama@email.com.', null, 400);
     }
     enforceRateLimit($db, 'otp-request-ip:' . clientIp(), 10, 3600,
-        'Terlalu banyak permintaan kode. Coba lagi satu jam lagi.');
+        'Terlalu banyak permintaan kode. Coba satu jam lagi.');
     enforceRateLimit($db, 'otp-request-email:' . strtolower($email), 3, 900,
         'Kode sudah diminta beberapa kali. Tunggu 15 menit, lalu minta lagi.');
 
@@ -55,7 +55,7 @@ if ($action === 'reset') {
         sendResponse('error', 'Kodenya 6 angka, dan password baru 6 sampai 72 karakter.', null, 400);
     }
     enforceRateLimit($db, 'otp-reset-ip:' . clientIp(), 20, 900,
-        'Terlalu banyak percobaan. Coba lagi 15 menit lagi.');
+        'Terlalu banyak percobaan. Coba 15 menit lagi.');
 
     $db->beginTransaction();
     try {
@@ -128,4 +128,4 @@ if ($action === 'change') {
     sendResponse('success', 'Password berhasil diubah.', null);
 }
 
-sendResponse('error', 'Aksi reset password tidak valid.', null, 400);
+sendResponse('error', 'Aksi tidak dikenal.', null, 400);

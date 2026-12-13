@@ -28,8 +28,28 @@ Future<void> openRequestInvoice(BuildContext context, SerfixProvider provider,
   }
 }
 
-/// Isi PDF nota. Font bawaan PDF hanya punya huruf Latin dasar, jadi tanda
-/// seperti "–" sengaja tidak dipakai di sini.
+/// Teks yang bisa dicetak font bawaan PDF, yang hanya punya huruf Latin dasar.
+/// Keyboard HP sering mengetik tanda kutip miring atau emoji; tanpa ini
+/// yang tercetak adalah kotak silang.
+String _printable(String text) {
+  const plain = {
+    '“': '"',
+    '”': '"',
+    '‘': "'",
+    '’': "'",
+    '–': '-',
+    '—': '-',
+    '…': '...',
+    '•': '-',
+  };
+  return text
+      .replaceAllMapped(
+          RegExp('[${plain.keys.join()}]'), (match) => plain[match[0]]!)
+      .replaceAll(RegExp(r'[^\x00-\xFF]'), '')
+      .trim();
+}
+
+/// Isi PDF nota.
 ///
 /// Total akhir = jasa servis + sparepart - potongan voucher, sama seperti
 /// hitungan server, sehingga jasa servisnya bisa dihitung dari yang lain.
@@ -42,14 +62,20 @@ Future<Uint8List> buildInvoicePdf(SerfixRequest request, Invoice invoice) {
   pw.Widget row(String label, String value, {bool bold = false}) => pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 3),
         child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Expanded(child: pw.Text(label)),
-            pw.Text(
-              value,
-              style: bold
-                  ? const pw.TextStyle(fontWeight: pw.FontWeight.bold)
-                  : null,
+            pw.Expanded(child: pw.Text(_printable(label))),
+            pw.SizedBox(width: 12),
+            // Nama perangkat bisa sampai 160 huruf; pindah baris, tidak
+            // keluar dari halaman.
+            pw.Expanded(
+              child: pw.Text(
+                _printable(value),
+                textAlign: pw.TextAlign.right,
+                style: bold
+                    ? const pw.TextStyle(fontWeight: pw.FontWeight.bold)
+                    : null,
+              ),
             ),
           ],
         ),

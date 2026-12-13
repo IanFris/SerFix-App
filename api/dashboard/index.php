@@ -21,12 +21,15 @@ if ($user['role'] === 'customer') {
     $params[':user_id'] = $user['id'];
 }
 $where = $conditions === [] ? '' : ' WHERE ' . implode(' AND ', $conditions);
+// Pesanan yang baru ditugaskan juga menunggu persetujuan biaya sampai
+// pelanggan menyetujuinya; statusnya di database tetap "assigned".
 $stmt = $db->prepare(
     'SELECT COUNT(*) AS total,
             SUM(status = "requested") AS requested,
             SUM(status = "assigned") AS assigned,
             SUM(status = "in_progress") AS in_progress,
-            SUM(status = "waiting_approval") AS waiting_approval,
+            SUM(status = "waiting_approval"
+                OR (status = "assigned" AND estimate_approved_at IS NULL)) AS waiting_approval,
             SUM(status = "completed") AS completed,
             COALESCE(SUM(CASE WHEN status = "completed" THEN final_amount ELSE 0 END), 0) AS completed_revenue
      FROM service_requests' . $where

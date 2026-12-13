@@ -15,6 +15,7 @@ class BookingSummaryBar extends StatelessWidget {
     required this.discount,
     required this.voucherCode,
     required this.scheduledAt,
+    required this.scheduleMissing,
     required this.saving,
     required this.onSubmit,
   });
@@ -23,6 +24,9 @@ class BookingSummaryBar extends StatelessWidget {
   final double discount;
   final String? voucherCode;
   final DateTime? scheduledAt;
+
+  /// Jam belum dipilih saat mengirim; sebelum itu, belum dianggap salah.
+  final bool scheduleMissing;
   final bool saving;
 
   /// null menonaktifkan tombol (misalnya katalog kosong).
@@ -80,9 +84,11 @@ class BookingSummaryBar extends StatelessWidget {
                             : friendlySchedule(scheduledAt),
                         textAlign: TextAlign.end,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheduledAt == null
+                          color: scheduleMissing
                               ? theme.colorScheme.error
-                              : theme.colorScheme.onSurface,
+                              : scheduledAt == null
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : theme.colorScheme.onSurface,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

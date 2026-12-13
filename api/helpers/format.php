@@ -7,10 +7,10 @@ declare(strict_types=1);
 // tampil di aplikasi.
 // ====================================================================
 
-/** "Rp 150.000" */
+/** "Rp 150.000", dengan spasi yang tidak bisa dipatah di ujung baris. */
 function formatRupiah(float $amount): string
 {
-    return 'Rp ' . number_format($amount, 0, ',', '.');
+    return "Rp\u{00A0}" . number_format($amount, 0, ',', '.');
 }
 
 /** "14 Des 2026" */

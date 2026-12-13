@@ -154,7 +154,6 @@ class RequestFilterBar extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         Widget option(T? value, String label) => ListTile(

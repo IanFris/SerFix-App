@@ -107,6 +107,29 @@ void main() {
     });
   });
 
+  group('opening days', () {
+    const everyDay = {1, 2, 3, 4, 5, 6, 7};
+
+    test('ranges, also the ones that pass the weekend', () {
+      expect(operatingWeekdays('Senin-Jumat'), {1, 2, 3, 4, 5});
+      expect(operatingWeekdays('Sabtu - Senin'), {6, 7, 1});
+      expect(operatingWeekdays('Senin,Rabu-Jumat'), {1, 3, 4, 5});
+    });
+
+    test('unknown or missing days count as open every day', () {
+      expect(operatingWeekdays(''), everyDay);
+      expect(operatingWeekdays('libur nasional'), everyDay);
+    });
+
+    test('are written the way people say them', () {
+      expect(operatingDaysLabel(''), 'Setiap hari');
+      expect(
+          operatingDaysLabel('Senin,Selasa,Rabu,Kamis,Jumat'), 'Senin–Jumat');
+      expect(operatingDaysLabel('Senin,Rabu'), 'Sen, Rab');
+      expect(operatingDaysLabel('Sabtu,Minggu'), 'Sab, Min');
+    });
+  });
+
   test('formatting helpers', () {
     const time = TimeOfDay(hour: 9, minute: 5);
     expect(bookingSlotKey(time), '09:05');

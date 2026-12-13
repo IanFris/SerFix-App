@@ -81,6 +81,11 @@ try {
                 ? 'Pelanggan belum menyetujui biayanya. Servis bisa dimulai setelah disetujui.'
                 : 'Servis ini sudah dimulai, selesai, atau dibatalkan. Muat ulang pesanannya.', null, 409);
         }
+        // Setelah biaya berubah di tengah pekerjaan, teknisi menekan mulai
+        // sekali lagi; itu melanjutkan, bukan memulai dari awal.
+        $startedStmt = $db->prepare('SELECT started_at FROM work_orders WHERE id = :id');
+        $startedStmt->execute([':id' => $workOrderId]);
+        $resumed = $startedStmt->fetchColumn() !== null;
         $updateOrder = $db->prepare('UPDATE work_orders SET started_at = NOW() WHERE id = :id');
         $updateOrder->execute([':id' => $workOrderId]);
         $updateRequest = $db->prepare(
@@ -89,10 +94,15 @@ try {
         $updateRequest->execute([':id' => $requestId]);
         $db->prepare(
             'INSERT INTO service_request_events (service_request_id, actor_id, event_type, description)
-             VALUES (:request_id, :actor_id, "work_started", "Teknisi memulai pekerjaan.")'
-        )->execute([':request_id' => $requestId, ':actor_id' => $user['id']]);
-        notifyUsers($db, [(int)$request['customer_id']], $requestId, 'Servis dimulai',
-            sprintf('%s mulai mengerjakan %s, pesanan #%d.', $user['name'],
+             VALUES (:request_id, :actor_id, "work_started", :description)'
+        )->execute([
+            ':request_id' => $requestId,
+            ':actor_id' => $user['id'],
+            ':description' => $resumed ? 'Teknisi melanjutkan pekerjaan.' : 'Teknisi memulai pekerjaan.',
+        ]);
+        notifyUsers($db, [(int)$request['customer_id']], $requestId,
+            $resumed ? 'Servis dilanjutkan' : 'Servis dimulai',
+            sprintf('%s %s mengerjakan %s, pesanan #%d.', $user['name'], $resumed ? 'lanjut' : 'mulai',
                 (string)$request['device_name'], $requestId), 'request');
         $db->commit();
         sendResponse('success', 'Pekerjaan dimulai.', null);
